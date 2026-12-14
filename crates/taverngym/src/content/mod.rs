@@ -258,6 +258,15 @@ pub fn spell_buff(c: &mut Ctx, me: Me, t: EntityId, a: i32, h: i32) {
     c.spell_buff(me, t, a, h);
 }
 
+/// Whether `card` is a Tavern spell that gives stats (Squirky `BG37_862` target filter).
+pub fn is_stat_tavern_spell(card: CardId) -> bool {
+    if !is_tavern_spell(card) {
+        return false;
+    }
+    let text = &db().get(card).text;
+    text.contains("/+") || text.contains("Attack") || text.contains("Health")
+}
+
 // ---------------------------------------------------------------------------- system hooks
 
 /// Called after a deity is summoned (C'Thun splits its stats among other minions).

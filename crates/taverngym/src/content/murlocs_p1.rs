@@ -338,5 +338,196 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
+        // ------------------------------------------------------------------ 37.2.2 Murlocs (Phase 1C-4)
+        // Apprentice of Sefin (BG32_332): At the end of your turn, gain +2/+2 (+4/+4) and
+        // 1 (2) random Bonus Keyword(s).
+        (
+            "BG32_332",
+            Script {
+                end_of_turn: Some(|c, me| {
+                    c.buff(me.eid, 2 * me.g(), 2 * me.g());
+                    for _ in 0..me.g() {
+                        give_random_bonus_keyword(c, me.eid);
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Primitive Painter (BG33_893): After you play a card from Tier 3 or below, give your
+        // Murlocs +4/+4 (+8/+8).
+        (
+            "BG33_893",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::CardPlayed { side, card, eid } = e
+                        && *side == me.side
+                        && *eid != me.eid
+                    {
+                        let t = db().get(*card).tier;
+                        if (1..=3).contains(&t) {
+                            let v = 4 * me.g();
+                            for m in c.friendly_where(me.side, |m| m.is(Races::MURLOC)) {
+                                c.buff(m, v, v);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::CARD_PLAYED,
+                ..E
+            },
+        ),
+        // Deepwater Chieftain (BG35_143): Battlecry and Deathrattle: Get 1 (2) Deepwater Clan(s).
+        (
+            "BG35_143",
+            Script {
+                battlecry: Some(|c, me, _| give_n(c, me.side, "BG35_149", me.g() as usize)),
+                deathrattle: Some(|c, me| give_n(c, me.side, "BG35_149", me.g() as usize)),
+                ..E
+            },
+        ),
+        // Gorloc Gardener (BG37_022): After you play 3 minions, get 1 (2) random Tier 3 Tavern
+        // spell(s). (3 left!)
+        (
+            "BG37_022",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Played { side, played, .. } = e
+                        && *side == me.side
+                        && played.source != me.eid
+                    {
+                        let hit = if let Some(m) = c.minion_mut(me.eid) {
+                            m.counter += 1;
+                            if m.counter >= 3 {
+                                m.counter = 0;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
+                        };
+                        if hit {
+                            for _ in 0..me.g() {
+                                if let Some(s) = c.random_spell(|d| d.tier == 3) {
+                                    c.give_card(me.side, s);
+                                }
+                            }
+                        }
+                    }
+                }),
+                listens: ev::PLAYED,
+                shown: Some(|_, sh| vec![3, 3, (3 - sh.counter()).max(0)]),
+                ..E
+            },
+        ),
+        // Bloodfin Scholar (BG37_023): At the end of your turn, cast a copy of the left-most
+        // Tavern spell in your hand (twice) (targets this if possible).
+        (
+            "BG37_023",
+            Script {
+                end_of_turn: Some(|c, me| {
+                    let found = c.player_ref(me.side).and_then(|p| {
+                        p.hand.iter().find_map(|h| match h.item {
+                            Item::Spell { card, data }
+                                if crate::content::is_tavern_spell_instance(card, data) =>
+                            {
+                                Some((card, data))
+                            }
+                            _ => None,
+                        })
+                    });
+                    let Some((card, data)) = found else { return };
+                    for _ in 0..me.g() {
+                        let spec = effect_target_spec(card).unwrap_or(TargetSpec::None);
+                        let target = if spec == TargetSpec::None {
+                            Some(0)
+                        } else {
+                            let targets = c.legal_targets(me.side, spec, 0);
+                            if targets.contains(&me.eid) {
+                                Some(me.eid)
+                            } else {
+                                c.g.rng.pick(&targets).copied()
+                            }
+                        };
+                        if let Some(t) = target {
+                            c.you_cast(me.side, card, data, t, 0);
+                        }
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Squirky (BG37_862): Activate (0): Choose a Tavern spell in your hand that gives stats.
+        // It gives an extra +3/+3 (+6/+6).
+        (
+            "BG37_862",
+            Script {
+                activate: Some((0, TargetSpec::HandStatSpell, |c, me, t| {
+                    if let Some(p) = c.player(me.side)
+                        && let Some(h) = p.hand.iter_mut().find(|h| h.hid == t)
+                        && let Item::Spell { data, .. } = &mut h.item
+                    {
+                        *data = data.saturating_add(3 * me.g());
+                    }
+                })),
+                ..E
+            },
+        ),
+        // Greymist Infiltrator (BG37_863): Mission: Once this deals 15 damage, get 1 (2) Big
+        // Brann Play(s). (15 left!)
+        (
+            "BG37_863",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Damaged { amount, source, .. } = e
+                        && *source == me.eid
+                        && *amount > 0
+                        && c.advance_mission(me.side, me.eid, *amount)
+                    {
+                        give_n(c, me.side, "BGS_Treasures_030", me.g() as usize);
+                    }
+                }),
+                listens: ev::DAMAGED,
+                shown: Some(|_, sh| {
+                    let left = (15 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![15, left]
+                }),
+                ..E
+            },
+        ),
+        // Ambitious Recruit (BG37_864): Battlecry: Give a minion in your hand +6/+6 (+12/+12).
+        // (Improved by Tavern spells you've cast this turn!)
+        (
+            "BG37_864",
+            Script {
+                battlecry: Some(|c, me, _| {
+                    let n = c
+                        .player_ref(me.side)
+                        .map_or(0, |p| p.stats.tavern_spells_cast_turn);
+                    let k = 6 * me.g() * (1 + n);
+                    let hand: Vec<EntityId> = c
+                        .player_ref(me.side)
+                        .map(|p| {
+                            p.hand
+                                .iter()
+                                .filter(|h| h.item.as_minion().is_some())
+                                .map(|h| h.hid)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if let Some(&hid) = c.g.rng.pick(&hand) {
+                        c.buff(hid, k, k);
+                    }
+                }),
+                shown: Some(|c, sh| {
+                    let n = c
+                        .player_ref(sh.side)
+                        .map_or(0, |p| p.stats.tavern_spells_cast_turn);
+                    let k = 6 * sh.g() * (1 + n);
+                    vec![k, k]
+                }),
+                ..E
+            },
+        ),
     ]
 }

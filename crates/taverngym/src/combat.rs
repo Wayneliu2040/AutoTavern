@@ -636,22 +636,17 @@ pub fn do_attack(ctx: &mut Ctx, side: Side, attacker: EntityId, defender: Entity
     } else {
         vec![]
     };
-    // The exchange deals all its damage first, then the damage triggers fire; Cleave carries
-    // Venomous to every target it hits.
+    // The exchange deals all its damage first, then the damage triggers fire.
+    // 37.2.x: Cleave + Venomous applies Venomous only to the primary target (consuming it on
+    // damage) and never poisons adjacent splash targets.
     ctx.defer_hits = true;
-    let venom = ctx.minion(attacker).is_some_and(|m| m.has(Kw::VENOMOUS));
-    ctx.keep_venom = cleave && venom;
-    let mut dealt = ctx.damage_attack(attacker, defender, atk_a);
-    for n in splash {
-        dealt = dealt.saturating_add(ctx.damage(attacker, n, atk_a));
-    }
-    if ctx.keep_venom {
-        ctx.keep_venom = false;
-        if dealt > 0
-            && let Some(m) = ctx.minion_mut(attacker)
-        {
-            m.remove(Kw::VENOMOUS);
+    let _dealt = ctx.damage_attack(attacker, defender, atk_a);
+    if !splash.is_empty() {
+        ctx.suppress_venom = true;
+        for n in splash {
+            ctx.damage(attacker, n, atk_a);
         }
+        ctx.suppress_venom = false;
     }
     if !immune_attacking {
         ctx.damage(defender, attacker, atk_d);

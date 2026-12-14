@@ -657,7 +657,8 @@ fn golden_last_one_repeats_on_one_target_group_and_does_not_keep_combat_improvem
             taverngym::combat::attack_now(&mut c, 0, eid);
             let mut gains: Vec<_> = (1..3).map(|i| c.boards[0][i].atk - initial[i]).collect();
             gains.sort();
-            assert_eq!(gains, [0, 30]);
+            // 37.2.2: The Last One Standing base is +8/+8 -> 8 + 16 = 24.
+            assert_eq!(gains, [0, 24]);
             assert_eq!(c.boards[0][0].counter, 2);
             assert_eq!(c.g.players[0].board[0].counter, 0);
         }
@@ -690,10 +691,11 @@ fn last_one_recruit_improvement_survives_triple_and_turn_but_combat_growth_does_
         let eid = c.boards[0][0].eid;
         taverngym::combat::attack_now(&mut c, 0, eid);
         assert_eq!(c.boards[0][0].counter, 4);
-        assert_eq!(c.boards[0][0].atk, initial + 70);
+        // 37.2.2: counter 2 -> +24, counter 3 -> +32 => +56 total.
+        assert_eq!(c.boards[0][0].atk, initial + 56);
     }
     assert_eq!(g.players[0].board[0].counter, 2);
-    assert_eq!(g.players[0].board[0].atk, initial + 70);
+    assert_eq!(g.players[0].board[0].atk, initial + 56);
     g.start_turn();
     assert_eq!(g.players[0].board[0].counter, 2);
     g.players[0].board[0].counter = i32::MAX;

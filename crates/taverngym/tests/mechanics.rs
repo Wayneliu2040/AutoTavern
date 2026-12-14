@@ -4621,7 +4621,11 @@ fn n7_cleave_carries_venomous_and_n6_damage_triggers_wait() {
     let d = c.boards[1][1].eid;
     taverngym::combat::do_attack(&mut c, 0, a, d);
     c.resolve_deaths();
-    assert!(c.boards[1].is_empty(), "all three hits were Venomous");
+    assert_eq!(
+        c.boards[1].len(),
+        2,
+        "37.2.x: Cleave + Venomous kills only the primary target, not adjacent splash targets"
+    );
 }
 
 #[test]
@@ -15617,4 +15621,208 @@ fn phase_1c3_dragon_scripts_activate_eot_and_mission() {
         g.apply(0, Action::Choose(0)).unwrap();
     }
     assert_eq!(stats(&g, 0)[0], (ff_before.0 + 3, ff_before.1 + 3));
+}
+
+#[test]
+fn phase_1c4_murloc_scripts_squirky_scholar_and_mission() {
+    // 1. Squirky (BG37_862) + Bloodfin Scholar (BG37_023): Squirky buffs a stat Tavern spell in
+    //    hand by +3/+3; Bloodfin Scholar casts a copy of the left-most Tavern spell on itself!
+    let mut g = game(9831);
+    set_board(&mut g, 0, &["BG37_862", "BG37_023"]); // Squirky, Bloodfin Scholar (6/8)
+    give(&mut g, 0, "BG28_897"); // Banana (+2/+2)
+    g.apply(0, Action::Activate(0)).unwrap();
+    if matches!(g.players[0].pending.last(), Some(Pending::Target { .. })) {
+        g.apply(0, Action::Choose(0)).unwrap();
+    }
+    // End of turn: Bloodfin Scholar casts a copy of the +3/+3 boosted Banana -> +5/+5 on itself!
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert_eq!(stats(&g, 0)[1], (6 + 5, 8 + 5), "Scholar cast Squirky-boosted Banana on itself");
+    // Original Banana still in hand with +3/+3 bonus; casting on Squirky gives +5/+5.
+    let sq_before = stats(&g, 0)[0];
+    cast_on(&mut g, 0, 0);
+    assert_eq!(stats(&g, 0)[0], (sq_before.0 + 5, sq_before.1 + 5));
+
+    // 2. Greymist Infiltrator (BG37_863) Mission: dealing 15 damage gives Big Brann Play.
+    let mut g = game(9832);
+    set_board(&mut g, 0, &["BG37_863"]); // 5/6
+    g.players[0].board[0].add_stats(10, 20); // 15/26
+    set_board(&mut g, 1, &["BG36_345"]);
+    g.players[1].board[0].set_stats(1, 50);
+    {
+        let b0 = g.players[0].board.clone();
+        let b1 = g.players[1].board.clone();
+        let mut c = taverngym::engine::Ctx::new(&mut g, [b0, b1], [Some(0), Some(1)], true);
+        let a = c.boards[0][0].eid;
+        let d = c.boards[1][0].eid;
+        taverngym::combat::do_attack(&mut c, 0, a, d);
+    }
+    assert!(g.players[0].board[0].mission_done);
+    assert!(g.players[0].hand.iter().any(|h| h.item.card() == cid("BGS_Treasures_030")));
+
+    // 3. Gorloc Gardener (BG37_022) + Primitive Painter (BG33_893) + Ambitious Recruit (BG37_864).
+    let mut g = game(9833);
+    g.players[0].tier = 5;
+    set_board(&mut g, 0, &["BG37_022", "BG33_893"]);
+    let p_before = stats(&g, 0)[1];
+    for _ in 0..3 {
+        give(&mut g, 0, "BG31_149"); // Tier 1 Murloc -> triggers Painter (+4/+4) & Gardener (3 -> T3 spell)
+        play_last(&mut g, 0);
+    }
+    assert_eq!(stats(&g, 0)[1], (p_before.0 + 12, p_before.1 + 12));
+    assert!(
+        g.players[0]
+            .hand
+            .iter()
+            .any(|h| db().get(h.item.card()).tier == 3 && db().get(h.item.card()).kind == taverngym::cards::CardKind::TavernSpell)
+    );
+    // Cast a Tavern spell then play Ambitious Recruit -> hand minion gets +6/+6 * (1 + 1) = +12/+12.
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG28_897");
+    cast_on(&mut g, 0, 0);
+    give(&mut g, 0, "BG36_345"); // 3/3 in hand
+    give(&mut g, 0, "BG37_864");
+    play_last(&mut g, 0);
+    let hm = g.players[0].hand[0].item.as_minion().unwrap();
+    assert_eq!((hm.atk, hm.hp), (3 + 12, 3 + 12));
+}
+
+#[test]
+fn phase_1c4_quilboar_scripts_gems_keywords_and_mission() {
+    // 1. Tenacious Thorn-witch (BG37_037) Mission (8 spells cast on this -> Gems +2/+2 this game)
+    //    + Moon-Bacon Jazzer (BG26_159 +0/+1) + Prickly Piper (BG26_160 +1/+0).
+    let mut g = game(9841);
+    set_board(&mut g, 0, &["BG37_037"]);
+    for _ in 0..8 {
+        give(&mut g, 0, "BG20_GEM");
+        cast_on(&mut g, 0, 0);
+    }
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!((g.players[0].stats.gem_atk, g.players[0].stats.gem_hp), (2, 2));
+    give(&mut g, 0, "BG26_159");
+    play_last(&mut g, 0);
+    assert_eq!((g.players[0].stats.gem_atk, g.players[0].stats.gem_hp), (2, 3));
+
+    // 2. Bristleback Bully (BG35_432 -> BG20_GEM_Taunt) & Redtusk Thornraiser (BG35_433 -> BG20_GEM_Reborn).
+    let mut g = game(9842);
+    set_board(&mut g, 0, &["BG35_432", "BG35_433"]);
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert!(g.players[0].hand.iter().any(|h| h.item.card() == cid("BG20_GEM_Reborn")));
+    let m = g.players[0].board[0].clone();
+    g.with_recruit(0, |c| c.run_deathrattles(0, &m, 0));
+    assert!(g.players[0].hand.iter().any(|h| h.item.card() == cid("BG20_GEM_Taunt")));
+
+    // 3. Voidtouched Geopriestess (BG37_034) + Brutal Bristlethorn (BG37_038) + Dauntless
+    //    Adventurer (BG37_035) + Earthsong Shaman (BG35_431).
+    let mut g = game(9843);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG37_034", "BG37_038", "BG37_035", "BG35_431"]);
+    let adv_before = stats(&g, 0)[2];
+    // Spend 5 Gold -> Bristlethorn gains a temp Bonus Keyword -> Geopriestess plays 2 Blood Gems
+    // on all other friendly minions (+2/+2 to Adventurer).
+    g.with_recruit(0, |c| {
+        c.emit(taverngym::event::Event::GoldSpent { side: 0, amount: 5 });
+    });
+    assert_eq!(stats(&g, 0)[2], (adv_before.0 + 2, adv_before.1 + 2));
+    // Earthsong Shaman (has Windfury -> 1 Bonus Keyword) EoT plays 1 + 1 = 2 Blood Gems on others.
+    let adv_mid = stats(&g, 0)[2];
+    g.with_recruit(0, |c| {
+        let eid = c.boards[0][3].eid;
+        c.run_minion_hook(0, eid, |s| s.end_of_turn, 1, "end of turn");
+    });
+    assert_eq!(stats(&g, 0)[2], (adv_mid.0 + 2, adv_mid.1 + 2));
+    // Dauntless Adventurer Activate (1) on Earthsong Shaman: 2 * (1 + distinct bonus kw >= 2) >= 6 Gems.
+    g.players[0].shop.clear();
+    g.players[0].board[0].give(Kw::TAUNT);
+    let es_before = stats(&g, 0)[3];
+    g.apply(0, Action::Activate(2)).unwrap();
+    assert!(matches!(g.players[0].pending.last(), Some(Pending::Target { .. })));
+    // Target index 2 is Earthsong Shaman among [Geopriestess, Bristlethorn, Earthsong Shaman].
+    g.apply(0, Action::Choose(2)).unwrap();
+    assert!(stats(&g, 0)[3].0 >= es_before.0 + 6);
+}
+
+#[test]
+fn phase_1c4_hidden_global_rules_37_2_2() {
+    // Rule 1: Cleave + Venomous poisons ONLY the primary defender, NEVER adjacent splash targets.
+    let mut g = game(9851);
+    set_board(&mut g, 0, &["BG_CFM_315"]); // Placeholder attacker; give Cleave + Venomous + 5/50
+    g.players[0].board[0].set_stats(5, 50);
+    g.players[0].board[0].give(Kw::CLEAVE);
+    g.players[0].board[0].give(Kw::VENOMOUS);
+    set_board(&mut g, 1, &["BG36_345", "BG36_345", "BG36_345"]);
+    for m in &mut g.players[1].board {
+        m.set_stats(1, 100);
+    }
+    {
+        let b0 = g.players[0].board.clone();
+        let b1 = g.players[1].board.clone();
+        let mut c = taverngym::engine::Ctx::new(&mut g, [b0, b1], [Some(0), Some(1)], true);
+        let a = c.boards[0][0].eid;
+        let mid = c.boards[1][1].eid;
+        taverngym::combat::do_attack(&mut c, 0, a, mid);
+        assert!(!c.boards[0][0].has(Kw::VENOMOUS), "Venomous consumed on primary hit");
+        assert!(c.boards[1][1].destroyed, "primary target poisoned by Venomous");
+        assert!(!c.boards[1][0].destroyed && c.boards[1][0].hp == 95, "left splash NOT poisoned");
+        assert!(!c.boards[1][2].destroyed && c.boards[1][2].hp == 95, "right splash NOT poisoned");
+    }
+    // Also verify when primary defender has Divine Shield: splash still NOT poisoned, Venomous kept!
+    let mut g = game(9852);
+    set_board(&mut g, 0, &["BG_CFM_315"]);
+    g.players[0].board[0].set_stats(5, 50);
+    g.players[0].board[0].give(Kw::CLEAVE);
+    g.players[0].board[0].give(Kw::VENOMOUS);
+    set_board(&mut g, 1, &["BG36_345", "BG36_345", "BG36_345"]);
+    for m in &mut g.players[1].board {
+        m.set_stats(1, 100);
+    }
+    g.players[1].board[1].give(Kw::DIVINE_SHIELD);
+    {
+        let b0 = g.players[0].board.clone();
+        let b1 = g.players[1].board.clone();
+        let mut c = taverngym::engine::Ctx::new(&mut g, [b0, b1], [Some(0), Some(1)], true);
+        let a = c.boards[0][0].eid;
+        let mid = c.boards[1][1].eid;
+        taverngym::combat::do_attack(&mut c, 0, a, mid);
+        assert!(c.boards[0][0].has(Kw::VENOMOUS), "Venomous preserved when primary DS blocked");
+        assert!(!c.boards[1][1].destroyed, "primary DS absorbed hit");
+        assert!(!c.boards[1][0].destroyed && c.boards[1][0].hp == 95, "left splash NOT poisoned");
+        assert!(!c.boards[1][2].destroyed && c.boards[1][2].hp == 95, "right splash NOT poisoned");
+    }
+
+    // Rule 2: random_castable_spell excludes BG37_901 (Tumultuous Growth), while random_spell keeps it.
+    let mut g = game(9853);
+    g.players[0].tier = 6;
+    let growth = cid("BG37_901");
+    let banana = cid("BG28_897");
+    g.spell_universe = vec![growth, banana];
+    g.with_recruit(0, |c| {
+        for _ in 0..50 {
+            assert_eq!(c.random_castable_spell(|d| d.tier <= 6), Some(banana));
+        }
+        let saw_growth = (0..50).any(|_| c.random_spell(|d| d.tier <= 6) == Some(growth));
+        assert!(saw_growth, "normal random_spell still includes BG37_901");
+    });
+
+    // Rule 3: Reno Jackson (TB_BaconShop_HP_046) can gild Timewarped minions in 37.2.2.
+    let mut g = game(9854);
+    g.set_hero_power(0, 0, cid("TB_BaconShop_HP_046"));
+    set_board(&mut g, 0, &["BG34_Giant_318"]); // Timewarped Murk-Eye (Tier 5, non-golden)
+    assert!(!g.players[0].board[0].golden);
+    g.apply(0, Action::HeroPower(0)).unwrap();
+    if matches!(g.players[0].pending.last(), Some(Pending::Target { .. })) {
+        g.apply(0, Action::Choose(0)).unwrap();
+    }
+    assert!(g.players[0].board[0].golden, "Reno gilded Timewarped minion");
+
+    // Rule 4: Sylvanas Windrunner (BG23_HERO_306) is banned in Aberration lobbies.
+    let mut cfg = RulesConfig::default();
+    cfg.aberration_forced = true;
+    for seed in 1..=20u64 {
+        let g = Game::new(seed, cfg.clone());
+        assert!(g.lobby_races.intersects(taverngym::types::Races::ABERRATION));
+        assert!(
+            g.lobby_heroes().all(|h| h.id != "BG23_HERO_306"),
+            "Sylvanas must be banned in Aberration lobby (seed {seed})"
+        );
+    }
 }

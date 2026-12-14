@@ -550,8 +550,8 @@ pub struct Ctx<'g> {
     /// theirs.
     pub defer_hits: bool,
     deferred: Vec<Event>,
-    /// Cleave hits keep the attacker's Venomous for every target.
-    pub keep_venom: bool,
+    /// Cleave splash hits do not apply or consume the attacker's Venomous (37.2.x).
+    pub suppress_venom: bool,
     /// Triples wait during a summon effect batch, or until next turn after turn end.
     pub no_triples: bool,
     /// Depth of `resolve_deaths` calls in progress: a "when you have space" summon asked for
@@ -645,7 +645,7 @@ impl<'g> Ctx<'g> {
             first: 0,
             defer_hits: false,
             deferred: Vec::new(),
-            keep_venom: false,
+            suppress_venom: false,
             truncated: false,
             cstats: Default::default(),
             no_triples: false,
@@ -1889,7 +1889,7 @@ impl<'g> Ctx<'g> {
         }
         self.guard(crate::guard::Site::Damage, u32::MAX);
         let (src_venom, src_poison) = match self.minion(source) {
-            Some(m) => (m.has(Kw::VENOMOUS), m.has(Kw::POISONOUS)),
+            Some(m) => (!self.suppress_venom && m.has(Kw::VENOMOUS), m.has(Kw::POISONOUS)),
             None => (false, false),
         };
         let Some((side, i)) = self.locate(target) else {
@@ -1924,10 +1924,7 @@ impl<'g> Ctx<'g> {
                 *c = c.saturating_add(1);
             }
         }
-        if src_venom
-            && !self.keep_venom
-            && let Some(s) = self.minion_mut(source)
-        {
+        if src_venom && let Some(s) = self.minion_mut(source) {
             s.remove(Kw::VENOMOUS);
         }
         self.emit(Event::Damaged {
@@ -3860,11 +3857,15 @@ impl<'g> Ctx<'g> {
     // ------------------------------------------------------------------ spells
 
     pub fn spell_buff(&mut self, me: Me, target: EntityId, atk: i32, hp: i32) {
-        let (ea, eh) = if crate::content::is_tavern_spell_instance(me.card, me.data) {
+        let (mut ea, mut eh) = if crate::content::is_tavern_spell_instance(me.card, me.data) {
             self.spell_extra(me.side)
         } else {
             (0, 0)
         };
+        if me.data > 0 && crate::content::is_stat_tavern_spell(me.card) {
+            ea = ea.saturating_add(me.data);
+            eh = eh.saturating_add(me.data);
+        }
         self.buff(target, atk.saturating_add(ea), hp.saturating_add(eh));
     }
 
@@ -4239,6 +4240,14 @@ impl<'g> Ctx<'g> {
         self.g.rng.pick(&all).copied()
     }
 
+    /// A random lobby Tavern spell eligible for "cast a random Tavern spell" effects.
+    /// 37.2.x: excludes Tumultuous Growth (`BG37_901`) from random-cast pools (still offered
+    /// normally in the Tavern and playable from hand).
+    pub fn random_castable_spell(&mut self, f: impl Fn(&CardDef) -> bool) -> Option<CardId> {
+        let banned = crate::cardid!("BG37_901");
+        self.random_spell(|d| d.cid != banned && f(d))
+    }
+
     /// A Tavern spell for a Tavern slot: strictly by copies left (none left = no spell).
     pub fn draw_pool_spell(&mut self, f: impl Fn(&CardDef) -> bool) -> Option<CardId> {
         // Bob-blehead also keeps Tier 1-2 spells out of the Tavern.
@@ -4500,6 +4509,16 @@ impl<'g> Ctx<'g> {
                     p.hand
                         .iter()
                         .filter(|h| crate::recruit::discardable(h))
+                        .map(|h| h.hid)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            TargetSpec::HandStatSpell => self
+                .player_ref(side)
+                .map(|p| {
+                    p.hand
+                        .iter()
+                        .filter(|h| matches!(h.item, Item::Spell { card, .. } if crate::content::is_stat_tavern_spell(card)))
                         .map(|h| h.hid)
                         .collect()
                 })

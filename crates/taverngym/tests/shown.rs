@@ -65,9 +65,8 @@ fn fresh_cards_show_their_printed_numbers() {
             };
             f(c, &sh)
         });
-        // Phase 1A -> 1C/1D: cards.json text updated to 37.2.2 while scripts remain at 37.0.2.
+        // Phase 1D: remaining 4 Timewarp cards whose 37.2.2 texts await Timewarp script pass.
         const PENDING_37_2_2_SCRIPTS: &[&str] = &[
-            "BG34_320", "BG34_320_G",
             "BG34_Giant_313", "BG34_Giant_313_G",
             "BG34_Giant_319", "BG34_Giant_319_G",
             "BG34_PreMadeChamp_004", "BG34_PreMadeChamp_004_G",

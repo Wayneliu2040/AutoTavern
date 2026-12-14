@@ -51,6 +51,8 @@ fn card_ok(c: &Ctx, side: Side, d: &CardDef) -> bool {
         "BG34_Giant_602" => c.owner[side]
             .and_then(|p| super::buddies_c::power_buddy(c, p))
             .is_some(),
+        // Power of Sylvanas (37.2.x): banned in Aberration lobbies alongside Sylvanas Windrunner.
+        "BG34_HeroPowerSpell_017" => !c.g.lobby_races.intersects(Races::ABERRATION),
         // Timewarped Saurolisk: not for N'Zoth.
         "BG34_Giant_202" => hero != "TB_BaconShop_HERO_93",
         // Timewarped Whirl-O-Tron: needs a Deathrattle minion.

@@ -172,8 +172,8 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // The Last One Standing: Rally: give a friendly minion of each type +15/+15
-        // permanently (golden: twice).
+        // The Last One Standing (37.2.2): Rally: give a friendly minion of each type +8/+8
+        // permanently and improve this (golden: twice).
         (
             "BG34_320",
             Script {
@@ -181,7 +181,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                     let targets = one_minion_per_type(c, me.side, |_| true);
                     for _ in 0..me.g() {
                         let n = c.minion(me.eid).map_or(0, |m| m.counter);
-                        let amount = n.saturating_add(1).saturating_mul(10);
+                        let amount = n.saturating_add(1).saturating_mul(8);
                         for &(t, _) in &targets {
                             c.buff_perm(me.side, t, amount, amount);
                         }
@@ -196,7 +196,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 }),
                 flags: flag::IMPROVES,
                 shown: Some(|_, sh| {
-                    let amount = sh.counter().saturating_add(1).saturating_mul(10);
+                    let amount = sh.counter().saturating_add(1).saturating_mul(8);
                     vec![amount, amount]
                 }),
                 ..E

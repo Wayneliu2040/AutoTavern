@@ -541,7 +541,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
             target_spell(ANY, |c, me, t| {
                 let tier = c.tier(me.side);
                 for _ in 0..2 {
-                    let Some(s) = c.random_spell(|d| d.tier <= tier && d.cid != me.card) else {
+                    let Some(s) = c.random_castable_spell(|d| d.tier <= tier) else {
                         break;
                     };
                     let spec = effect_target_spec(s).unwrap_or(TargetSpec::None);
