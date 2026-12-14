@@ -175,6 +175,12 @@ pub enum Event {
         keywords: Kw,
         count: u32,
     },
+    /// A minion could not be summoned because the board was full ("excess minion").
+    SummonFailed {
+        side: Side,
+        card: CardId,
+        races: Races,
+    },
 }
 
 /// Bit per event kind; scripts declare which kinds they listen to.
@@ -205,6 +211,7 @@ pub mod ev {
     pub const DISCOVERED: u32 = 1 << 23;
     pub const ATTACK_DONE: u32 = 1 << 24;
     pub const KEYWORD_GAINED: u32 = 1 << 25;
+    pub const SUMMON_FAILED: u32 = 1 << 26;
 }
 
 impl Event {
@@ -236,6 +243,7 @@ impl Event {
             Event::Discovered { .. } => ev::DISCOVERED,
             Event::AttackDone { .. } => ev::ATTACK_DONE,
             Event::KeywordGained { .. } => ev::KEYWORD_GAINED,
+            Event::SummonFailed { .. } => ev::SUMMON_FAILED,
         }
     }
 
@@ -267,7 +275,8 @@ impl Event {
             | Event::Consumed { side, .. }
             | Event::Discovered { side, .. }
             | Event::AttackDone { side, .. }
-            | Event::KeywordGained { side, .. } => side,
+            | Event::KeywordGained { side, .. }
+            | Event::SummonFailed { side, .. } => side,
         }
     }
 }

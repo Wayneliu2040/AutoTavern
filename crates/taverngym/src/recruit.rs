@@ -2855,6 +2855,10 @@ fn permanent_tavern_aura(st: &crate::state::PlayerStats, m: &Minion) -> (i32, i3
         a = a.saturating_add(st.tavern_elemental_atk);
         h = h.saturating_add(st.tavern_elemental_hp);
     }
+    if m.tier <= 3 {
+        a = a.saturating_add(st.tavern_low_tier_atk);
+        h = h.saturating_add(st.tavern_low_tier_hp);
+    }
     for &(r, ra, rh) in &st.tavern_race {
         if m.races.intersects(Races(r)) {
             a = a.saturating_add(ra);

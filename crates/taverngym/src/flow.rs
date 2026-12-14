@@ -1225,6 +1225,7 @@ fn expire_temp(m: &mut Minion) {
         }
         m.temp_kw = Kw::NONE;
     }
+    m.temp_dr.clear();
 }
 
 /// Backtracking over the remaining players: the first one is paired with a later one (or,

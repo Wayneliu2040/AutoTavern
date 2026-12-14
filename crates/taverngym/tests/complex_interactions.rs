@@ -667,10 +667,12 @@ fn timewarp_saurolisks_count_repeated_deathrattles_permanently_for_the_owner() {
     let dying = c.boards[0][2].eid;
     c.destroy(dying);
     c.resolve_deaths();
-    assert_eq!(c.g.players[0].board[0].atk, before[0].0 + 6);
-    assert_eq!(c.g.players[0].board[0].max_hp, before[0].1 + 4);
-    assert_eq!(c.g.players[0].board[1].atk, before[1].0 + 12);
-    assert_eq!(c.g.players[0].board[1].max_hp, before[1].1 + 8);
+    // BGS_018 (37.2.2 Goldrinn) triggers twice with Titus -> +12/+12 permanent Beast aura,
+    // plus Timewarped Saurolisk's own +6/+4 (normal) and +12/+8 (golden) permanent DR gains.
+    assert_eq!(c.g.players[0].board[0].atk, before[0].0 + 6 + 12);
+    assert_eq!(c.g.players[0].board[0].max_hp, before[0].1 + 4 + 12);
+    assert_eq!(c.g.players[0].board[1].atk, before[1].0 + 12 + 12);
+    assert_eq!(c.g.players[0].board[1].max_hp, before[1].1 + 8 + 12);
     let after = c.g.players[0].board[0].atk;
     c.emit(taverngym::event::Event::DeathrattleTriggered {
         side: 1,

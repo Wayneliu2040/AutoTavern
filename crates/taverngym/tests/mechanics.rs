@@ -1861,11 +1861,11 @@ fn dead_bellringer_and_snazzy_phantom() {
 #[test]
 fn treasure_parrot_counts_damage_across_combats() {
     let mut g = game(123);
-    set_board(&mut g, 0, &["BG36_763"]); // 5/5
+    set_board(&mut g, 0, &["BG36_763"]); // 5/5 (37.2.2 Mission: 30 damage)
     set_board(&mut g, 1, &["BG36_345"]); // 3/3
-    g.players[0].board[0].counter = 33;
+    g.players[0].board[0].mission_progress = 28;
     g.simulate_combat(0, Some(1), None);
-    assert!(g.players[0].board[0].counter >= 35);
+    assert!(g.players[0].board[0].mission_done);
     assert!(hand_ids(&g, 0).contains(&"BG28_830".to_string()));
 }
 
@@ -1905,15 +1905,17 @@ fn treasure_parrot_fires_once_and_golden_resumes_best_progress() {
     let mut g = game(127);
     g.cfg.triple_copies = 3;
     set_board(&mut g, 0, &["BG36_763", "BG36_763"]);
-    g.players[0].board[0].counter = 40; // already fired
-    g.players[0].board[1].counter = 20;
+    g.players[0].board[0].mission_progress = 30;
+    g.players[0].board[0].mission_done = true; // already fired
+    g.players[0].board[1].mission_progress = 20;
     give(&mut g, 0, "BG36_763");
     let hand = g.players[0].hand.clone();
     let golden = hand
         .iter()
         .find_map(|h| h.item.as_minion().filter(|m| m.golden))
         .unwrap();
-    assert_eq!(golden.counter, 20);
+    assert_eq!(golden.mission_progress, 20);
+    assert!(!golden.mission_done);
 }
 
 #[test]
@@ -2239,7 +2241,7 @@ fn malchezaar_refreshes_cost_health_and_soul_rewinder_rewinds() {
     assert!(g.legal_mask(0)[Action::Refresh.encode()]);
     g.apply(0, Action::Refresh).unwrap();
     assert_eq!(g.players[0].health + g.players[0].armor, hp + armor - 1);
-    assert_eq!(stats(&g, 0)[1], (8, 12), "Tichondrius: Demons +4/+4");
+    assert_eq!(stats(&g, 0)[1], (6, 10), "Tichondrius (37.2.2): Demons +2/+2");
     // With Soul Rewinder the damage is rewound (once, however many rewinders).
     set_board(&mut g, 0, &["BG26_524", "BG26_174", "BG26_174"]);
     let (hp, armor) = (g.players[0].health, g.players[0].armor);
@@ -5517,7 +5519,7 @@ fn upgrades_are_not_tavern_spells() {
 
 #[test]
 fn goldrinn_and_holy_vanguard_in_combat() {
-    // BGS_018: Beasts summoned after Goldrinn's Deathrattle still get +7/+7.
+    // BGS_018 (37.2.2): Beasts summoned after Goldrinn's Deathrattle get +6/+6 this game.
     let mut g = game(794);
     set_board(&mut g, 0, &["BGS_018"]);
     let mut c = combat_ctx(&mut g);
@@ -5526,7 +5528,7 @@ fn goldrinn_and_holy_vanguard_in_combat() {
     c.resolve_deaths();
     let late = c.new_minion(0, cid("BG36_200"));
     let e = c.summon(0, 0, late).unwrap();
-    assert_eq!((c.minion(e).unwrap().atk, c.minion(e).unwrap().hp), (8, 11));
+    assert_eq!((c.minion(e).unwrap().atk, c.minion(e).unwrap().hp), (7, 10));
     drop(c);
     // A Holy Vanguard summoned mid-combat at <= 15 Health gets +30/+30 once.
     let mut g = game(795);
@@ -10197,7 +10199,7 @@ fn ashen_corruptor_bonus_stays_in_the_tavern_for_the_turn() {
             let t = temps(&g);
             assert!(!t.is_empty());
             assert!(
-                t.iter().all(|x| *x == (n * k / 2, n * k)),
+                t.iter().all(|x| *x == (n * k / 2, n * k / 2)),
                 "{corruptor} {t:?}"
             );
             assert_eq!((g.players[0].health, g.players[0].armor), life);
@@ -10208,7 +10210,7 @@ fn ashen_corruptor_bonus_stays_in_the_tavern_for_the_turn() {
         g.apply(0, Action::Refresh).unwrap();
         assert_eq!(g.players[0].gold, 0);
         let t = temps(&g);
-        assert!(!t.is_empty() && t.iter().all(|x| *x == (k, 2 * k)), "{t:?}");
+        assert!(!t.is_empty() && t.iter().all(|x| *x == (k, k)), "{t:?}");
         // "This turn": gone from the frozen minions and from new ones next turn.
         g.apply(0, Action::Freeze).unwrap();
         end_turn_all(&mut g);
@@ -13937,14 +13939,16 @@ fn golden_made_in_place_restarts_a_fired_treasure_parrot() {
     use taverngym::content::make_golden;
     let mut g = game(9410);
     set_board(&mut g, 0, &["BG36_763", "BG36_763"]);
-    g.players[0].board[0].counter = 35;
-    g.players[0].board[1].counter = 20;
+    g.players[0].board[0].mission_progress = 30;
+    g.players[0].board[0].mission_done = true;
+    g.players[0].board[1].mission_progress = 20;
     for i in 0..2 {
         make_golden(&mut g.players[0].board[i]);
         assert!(g.players[0].board[i].golden);
     }
-    assert_eq!(g.players[0].board[0].counter, 0, "fired: starts again");
-    assert_eq!(g.players[0].board[1].counter, 20, "under way: kept");
+    assert_eq!(g.players[0].board[0].mission_progress, 0, "fired: starts again");
+    assert!(!g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].board[1].mission_progress, 20, "under way: kept");
     // Golden Touch on a fired Parrot in the Tavern goes the same way.
     use taverngym::debug::{DebugCmd, run_debug};
     g.players[0].shop.clear();
@@ -13962,13 +13966,15 @@ fn golden_made_in_place_restarts_a_fired_treasure_parrot() {
     )
     .unwrap();
     if let Some(Item::Minion(m)) = g.players[0].shop.last_mut().map(|s| &mut s.item) {
-        m.counter = 35;
+        m.mission_progress = 30;
+        m.mission_done = true;
     }
     give(&mut g, 0, "BG28_830");
     play_last(&mut g, 0);
     let m = g.players[0].shop[0].item.as_minion().unwrap();
     assert!(m.golden);
-    assert_eq!(m.counter, 0);
+    assert_eq!(m.mission_progress, 0);
+    assert!(!m.mission_done);
 }
 
 #[test]
@@ -15078,4 +15084,267 @@ fn phase_1c1_neutral_missions_and_reworks() {
     assert_eq!((ctx.boards[0][0].atk, ctx.boards[0][0].hp), (5 + 10, 5 + 10));
     assert!(ctx.boards[0][0].kw.bonus_only().0.count_ones() >= 3); // Venomous + 2 new
     assert!(ctx.boards[0][0].has(Kw::VENOMOUS));
+}
+
+#[test]
+fn phase_1c2_beast_scripts_missions_and_reworks() {
+    use taverngym::types::Kw;
+
+    // 1. Elder Moonbeast (BG37_328: +3/+3 Beasts everywhere), Goldrinn (BGS_018 37.2.2: +6/+6
+    //    Beasts everywhere), U'cha the Mighty (BG37_330: scaled Monkey preserving Beast aura).
+    let mut g = game(9740);
+    set_board(&mut g, 0, &["BG37_328", "BGS_018", "BG37_330"]);
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG28_897"); // Tavern Dish Banana
+    cast_on(&mut g, 0, 0); // casts on Elder Moonbeast -> tavern_spells_cast=1, beast_atk/hp=+3/+3
+    assert_eq!((g.players[0].stats.beast_atk, g.players[0].stats.beast_hp), (3, 3));
+
+    // Kill Goldrinn in tavern -> +6/+6 permanent Beast aura (total +9/+9).
+    g.with_recruit(0, |c| {
+        let e = c.boards[0][1].eid;
+        c.destroy(e);
+        c.resolve_deaths();
+    });
+    assert_eq!((g.players[0].stats.beast_atk, g.players[0].stats.beast_hp), (9, 9));
+
+    // Kill U'cha -> Monkey base 2*(1+1)=4/4 PLUS permanent +9/+9 Beast aura = 13/13!
+    g.with_recruit(0, |c| {
+        let e = c.boards[0][1].eid;
+        c.destroy(e);
+        c.resolve_deaths();
+    });
+    let monkey = &g.players[0].board[1];
+    assert_eq!(monkey.card, cid("BG37_330t"));
+    assert_eq!((monkey.atk, monkey.hp), (13, 13));
+
+    // 2. Cunning Chameleon (BG37_321): Activate(2) discovers Deathrattle minion into hand and
+    //    copies its Deathrattle into temp_dr until next turn.
+    let mut g = game(9741);
+    g.players[0].gold = 10;
+    g.players[0].tier = 4;
+    set_board(&mut g, 0, &["BG37_321"]);
+    g.players[0].hand.clear();
+    g.apply(0, Action::Activate(0)).unwrap();
+    g.apply(0, Action::Choose(0)).unwrap();
+    assert_eq!(g.players[0].hand.len(), 1);
+    let copied = g.players[0].hand[0].item.card();
+    assert_eq!(g.players[0].board[0].temp_dr, vec![copied]);
+    assert!(taverngym::script::minion_has(
+        &g.players[0].board[0],
+        taverngym::script::Hook::Deathrattle
+    ));
+
+    // 3. Treasure Parrot (BG36_763 37.2.2 Mission: 30 damage -> Golden Touch).
+    let mut g = game(9742);
+    set_board(&mut g, 0, &["BG36_763"]);
+    g.players[0].hand.clear();
+    let s0 = g.players[0].board.clone();
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(1, 100);
+    {
+        let mut c = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+        let p_eid = c.boards[0][0].eid;
+        let f_eid = c.boards[1][0].eid;
+        c.damage(p_eid, f_eid, 30);
+    }
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].hand[0].item.card(), cid("BG28_830"));
+
+    // 4. Humming Bird (BG26_805 37.2.2: +1 Attack to ALL minions, not just Beasts) +
+    //    Manasaber (BG26_800 -> two 0/1 Taunt Cublings) + Monstrous Macaw (BGS_078).
+    let mut g = game(9743);
+    set_board(&mut g, 0, &["BG26_805", "BG36_345", "BG26_800", "BGS_078"]);
+    let neu_atk = g.players[0].board[1].atk;
+    let s0 = g.players[0].board.clone();
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(1, 100);
+    let mut c = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+    c.run_board_hook(0, |s| s.start_of_combat, 1, "start of combat");
+    assert_eq!(c.boards[0][1].atk, neu_atk + 1, "Humming Bird buffs non-Beast minions too");
+    // Macaw Rally triggers Manasaber's Deathrattle -> summons two 0/1 Taunt Cublings (+1 Atk from Bird!)
+    let macaw = c.boards[0][3].eid;
+    c.trigger_rally(0, macaw, 0);
+    let cublings: Vec<_> = c.boards[0]
+        .iter()
+        .filter(|m| m.card == cid("BG26_800t"))
+        .collect();
+    assert_eq!(cublings.len(), 2);
+    assert!(cublings.iter().all(|m| m.has(Kw::TAUNT) && m.atk == 1));
+}
+
+#[test]
+fn phase_1c2_undead_scripts_excess_summons_and_reworks() {
+    // 1. Scaretaker (BG37_871) casts Unholy Ritual on another Undead; Graveyard Skulker
+    //    (BG37_870) destroys it for 2 Gold, triggering Shackled Shade (BG37_876: +3 Undead Atk).
+    let mut g = game(9750);
+    g.players[0].gold = 5;
+    set_board(&mut g, 0, &["BG37_871", "BG37_870", "BG37_876", "BG37_041"]);
+    // Scaretaker activates (cost 1) targeting Patrolling Gargoyle (board index 3 -> gains Unholy Ritual DR).
+    g.apply(0, Action::Activate(0)).unwrap();
+    let garg_eid = g.players[0].board[3].eid;
+    let opt = match g.players[0].pending.last() {
+        Some(Pending::Target { options, .. }) => options.iter().position(|&e| e == garg_eid).unwrap(),
+        other => panic!("expected target pending, got {other:?}"),
+    };
+    g.apply(0, Action::Choose(opt)).unwrap();
+    assert!(g.players[0].board[3].gained_dr.contains(&cid("BG37_900")));
+    assert_eq!(g.players[0].gold, 4);
+
+    // Graveyard Skulker destroys Patrolling Gargoyle -> +2 Gold, Skeleton summoned, Shackled Shade +3 Undead Atk!
+    g.apply(0, Action::Activate(1)).unwrap();
+    let opt = match g.players[0].pending.last() {
+        Some(Pending::Target { options, .. }) => options.iter().position(|&e| e == garg_eid).unwrap(),
+        other => panic!("expected target pending, got {other:?}"),
+    };
+    g.apply(0, Action::Choose(opt)).unwrap();
+    assert_eq!(g.players[0].gold, 6);
+    assert_eq!(g.players[0].stats.undead_atk, 3);
+    assert!(g.players[0].board.iter().any(|m| m.card == cid("BG_ICC_026t")));
+
+    // 2. Excess minion summons (full 7-minion board): Saronite Colossus (BG37_039: +12/+12
+    //    highest-Health), Thundering Abomination (BG30_124: +9/+9 excess Undead), Catacomb
+    //    Crasher (BG30_129: +3/+2 all minions), plus Ossifier (BG37_110: capped at 3/turn).
+    let mut g = game(9751);
+    g.cfg.triple_copies = 99;
+    set_board(
+        &mut g,
+        0,
+        &[
+            "BG37_110", // 0: Ossifier
+            "BG37_039", // 1: Saronite Colossus
+            "BG30_124", // 2: Thundering Abomination
+            "BG30_129", // 3: Catacomb Crasher
+            "BG36_345", // 4: Anchor with highest HP (50)
+            "BG36_345", // 5
+            "BG36_345", // 6
+        ],
+    );
+    g.players[0].board[4].set_stats(5, 50);
+    let abom_before = (g.players[0].board[2].atk, g.players[0].board[2].hp);
+    let col_before = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    // Cast 4 Bananas on Ossifier: only first 3 trigger Ossifier -> 3 excess Skeletons!
+    for _ in 0..4 {
+        give(&mut g, 0, "BG28_897");
+        cast_on(&mut g, 0, 0);
+    }
+    // 3 excess Skeletons -> Abom gets 3*(9+3)=+36/+36 (9 own + 3 Crasher) / 3*(9+2)=+33
+    assert_eq!(
+        (g.players[0].board[2].atk, g.players[0].board[2].hp),
+        (abom_before.0 + 3 * (9 + 3), abom_before.1 + 3 * (9 + 2))
+    );
+    // Colossus got 3*(+3/+2) from Crasher = +9/+6
+    assert_eq!(
+        (g.players[0].board[1].atk, g.players[0].board[1].hp),
+        (col_before.0 + 9, col_before.1 + 6)
+    );
+    // Highest-HP Anchor got 3*(12+3) = +45 Atk, 3*(12+2) = +42 HP
+    assert_eq!((g.players[0].board[4].atk, g.players[0].board[4].hp), (5 + 45, 50 + 42));
+
+    // 3. Plaguerunner (BG34_690 37.2.2): +6 Undead Atk outside combat, +3 in combat.
+    let mut g = game(9752);
+    set_board(&mut g, 0, &["BG34_690"]);
+    g.with_recruit(0, |c| {
+        let e = c.boards[0][0].eid;
+        c.destroy(e);
+        c.resolve_deaths();
+    });
+    assert_eq!(g.players[0].stats.undead_atk, 6);
+}
+
+#[test]
+fn phase_1c2_demon_scripts_resilient_missions_and_reworks() {
+    use taverngym::types::Kw;
+
+    // 1. Imp-erial (BG37_008: Taunt, Resilient, Mission: attacked 5 times -> Golden Demon) &
+    //    Nonchalant Napper (BG37_006: Resilient, whenever attacked -> Tavern spell).
+    let mut g = Game::new(
+        9760,
+        RulesConfig {
+            lobby_types: vec!["DEMON".into()],
+            ..RulesConfig::default()
+        },
+    );
+    for p in 0..8 {
+        g.apply(p, Action::Choose(0)).unwrap();
+        g.players[p].pending.clear();
+        g.players[p].hand.clear();
+        g.players[p].board.clear();
+        g.players[p].powers.clear();
+        g.players[p].set_hero_power(0, cid("TB_BaconShop_HP_035"));
+    }
+    g.players[0].tier = 4;
+    set_board(&mut g, 0, &["BG37_008", "BG37_006"]);
+    g.players[0].board[0].set_stats(1, 100);
+    g.players[0].board[1].set_stats(1, 100);
+    g.players[0].hand.clear();
+    assert!(g.players[0].board[0].has(Kw::RESILIENT));
+    assert!(g.players[0].board[1].has(Kw::RESILIENT));
+    let s0 = g.players[0].board.clone();
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(9, 500);
+    {
+        let mut c = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+        let imp = c.boards[0][0].eid;
+        let nap = c.boards[0][1].eid;
+        let attacker = c.boards[1][0].eid;
+        for _ in 0..5 {
+            taverngym::combat::do_attack(&mut c, 1, attacker, imp);
+        }
+        // Resilient halved 9 -> 5 damage each hit: 100 - 25 = 75 HP!
+        assert_eq!(c.boards[0][0].hp, 75);
+        taverngym::combat::do_attack(&mut c, 1, attacker, nap);
+    }
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].hand.len(), 2);
+    assert!(db().get(g.players[0].hand[0].item.card()).is_golden());
+    assert!(db().get(g.players[0].hand[0].item.card()).races.intersects(taverngym::types::Races::DEMON));
+    assert_eq!(
+        db().get(g.players[0].hand[1].item.card()).kind,
+        taverngym::cards::CardKind::TavernSpell
+    );
+
+    // 2. Pain Promoter (BG37_007: +1/+2 per hero damage taken), Tichondrius (BG26_523 37.2.2:
+    //    +2/+2 -> +4/+4 after EoT), Ashen Corruptor (BG32_873 37.2.2: +1/+1), Dream Inquisitor
+    //    (BG32_892: Tavern spell deals 1 damage + Demons +1/+1).
+    let mut g = game(9761);
+    set_board(&mut g, 0, &["BG37_007", "BG26_523", "BG32_873", "BG32_892"]);
+    let hp_before = g.players[0].health;
+    let pp_base = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    // Cast a Tavern spell -> Dream Inquisitor deals 1 damage (rewound by Ashen Corruptor +1/+1
+    // Tavern turn bonus), Tichondrius gives Demons +2/+2, Dream Inquisitor gives Demons +1/+1,
+    // Pain Promoter aura gains +1/+2!
+    give(&mut g, 0, "BG28_897");
+    cast_on(&mut g, 0, 1); // Banana on Tichondrius
+    assert_eq!(g.players[0].health, hp_before, "Ashen Corruptor rewound self-damage");
+    assert_eq!(g.players[0].stats.hero_damage_taken, 1);
+    assert_eq!(
+        (g.players[0].board[0].atk, g.players[0].board[0].hp),
+        (pp_base.0 + 1 + 2 + 1, pp_base.1 + 2 + 2 + 1)
+    );
+    // End of turn improves Tichondrius to +4/+4!
+    g.with_recruit(0, |c| {
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+    });
+    assert_eq!(g.players[0].board[1].counter, 1);
+
+    // 3. Void Pup Trainer (BG35_152 37.2.2: Tier <= 3 Tavern minions +5/+5 this game).
+    let mut g = game(9762);
+    g.players[0].tier = 5;
+    g.players[0].shop.clear();
+    let t2 = minion(&mut g, 0, "BG37_005"); // Tier 2 (2/4)
+    let t5 = minion(&mut g, 0, "BG37_006"); // Tier 5 (6/5)
+    let s1 = g.alloc_eid();
+    let s2 = g.alloc_eid();
+    g.players[0]
+        .shop
+        .push(taverngym::state::ShopSlot::new(s1, taverngym::state::Item::Minion(t2)));
+    g.players[0]
+        .shop
+        .push(taverngym::state::ShopSlot::new(s2, taverngym::state::Item::Minion(t5)));
+    give(&mut g, 0, "BG35_152");
+    play_last(&mut g, 0);
+    let m_low = g.players[0].shop[0].item.as_minion().unwrap();
+    let m_high = g.players[0].shop[1].item.as_minion().unwrap();
+    assert_eq!((m_low.atk, m_low.hp), (2 + 5, 4 + 5));
+    assert_eq!((m_high.atk, m_high.hp), (6, 5));
 }

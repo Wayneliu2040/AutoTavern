@@ -188,5 +188,169 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
+        // ---- 37.2.2 new & returning Undead (Phase 1C-2) ----
+        // Patrolling Gargoyle: Battlecry: Get 1 (2) Unholy Ritual(s).
+        (
+            "BG37_041",
+            Script {
+                battlecry: Some(|c, me, _| give_n(c, me.side, "BG37_900", me.g() as usize)),
+                ..E
+            },
+        ),
+        // Graveyard Skulker: Activate (0): Destroy another friendly Undead to gain 2 (4) Gold.
+        (
+            "BG37_870",
+            Script {
+                activate: Some((
+                    0,
+                    TargetSpec::FriendlyRaceOther(Races::UNDEAD),
+                    |c, me, t| {
+                        if !c
+                            .minion(t)
+                            .is_some_and(|m| m.alive() && m.is(Races::UNDEAD))
+                        {
+                            return;
+                        }
+                        c.destroy(t);
+                        c.resolve_deaths();
+                        c.gain_gold(me.side, 2 * me.g());
+                    },
+                )),
+                ..E
+            },
+        ),
+        // Saronite Colossus: Whenever you would summon an excess minion, give your highest-Health
+        // minion +12/+12 (+24/+24).
+        (
+            "BG37_039",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if !matches!(e, Event::SummonFailed { side, .. } if *side == me.side) {
+                        return;
+                    }
+                    let keyed: Vec<(EntityId, i64)> = c.boards[me.side]
+                        .iter()
+                        .filter(|m| m.alive())
+                        .map(|m| (m.eid, m.hp as i64))
+                        .collect();
+                    if let Some(t) = c.pick_max(keyed) {
+                        c.buff(t, 12 * me.g(), 12 * me.g());
+                    }
+                }),
+                listens: ev::SUMMON_FAILED,
+                ..E
+            },
+        ),
+        // Ossifier: Whenever you cast a spell on this, summon 1 (2) 1/1 Skeleton(s). (3 times per turn.)
+        (
+            "BG37_110",
+            Script {
+                flags: flag::TURN_USES,
+                on_event: Some(|c, me, e| {
+                    if !aimed_at_me(c, me, e) {
+                        return;
+                    }
+                    let Some(used) = c.minion(me.eid).map(|m| m.counter) else {
+                        return;
+                    };
+                    if used >= 3 {
+                        return;
+                    }
+                    if let Some(m) = c.minion_mut(me.eid) {
+                        m.counter += 1;
+                    }
+                    let pos = c.locate(me.eid).map_or(c.boards[me.side].len(), |(_, i)| i + 1);
+                    for i in 0..(me.g() as usize) {
+                        let sk = c.new_minion(me.side, cid("BG_ICC_026t"));
+                        c.summon(me.side, pos + i, sk);
+                    }
+                }),
+                listens: ev::SPELL_CAST,
+                start_of_turn: Some(|c, me| {
+                    if let Some(m) = c.minion_mut(me.eid) {
+                        m.counter = 0;
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Scaretaker: Activate (1): Cast Unholy Ritual on another Undead (twice).
+        (
+            "BG37_871",
+            Script {
+                activate: Some((1, TargetSpec::AnyRaceOther(Races::UNDEAD), |c, me, t| {
+                    for _ in 0..me.g() {
+                        c.you_cast(me.side, cid("BG37_900"), 0, t, 0);
+                    }
+                })),
+                ..E
+            },
+        ),
+        // Shackled Shade: Whenever a friendly Deathrattle minion dies, your Undead have +3 (+6)
+        // Attack this game (wherever they are).
+        (
+            "BG37_876",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Died { side, eid, .. } = e
+                        && *side == me.side
+                        && c.dead_record(me.side, *eid)
+                            .is_some_and(|r| r.had_deathrattle)
+                    {
+                        undead_atk(c, me.side, 3 * me.g());
+                    }
+                }),
+                listens: ev::DIED,
+                ..E
+            },
+        ),
+        // Thundering Abomination (37.2.2 rework): Whenever you summon an Undead, gain +3/+3
+        // (+6/+6) permanently. (+9/+9 (+18/+18) if it doesn't fit!)
+        (
+            "BG30_124",
+            Script {
+                on_event: Some(|c, me, e| match e {
+                    Event::Summoned { side, eid }
+                        if *side == me.side
+                            && *eid != me.eid
+                            && c.minion(*eid).is_some_and(|m| m.is(Races::UNDEAD)) =>
+                    {
+                        c.buff_perm(me.side, me.eid, 3 * me.g(), 3 * me.g());
+                    }
+                    Event::SummonFailed { side, races, .. }
+                        if *side == me.side && races.intersects(Races::UNDEAD) =>
+                    {
+                        c.buff_perm(me.side, me.eid, 9 * me.g(), 9 * me.g());
+                    }
+                    _ => {}
+                }),
+                listens: ev::SUMMONED | ev::SUMMON_FAILED,
+                ..E
+            },
+        ),
+        // Wintergrasp Ghoul: Deathrattle: Get 1 (2) Tomb Turning(s).
+        (
+            "BG34_694",
+            Script {
+                deathrattle: Some(|c, me| give_n(c, me.side, "BG34_888", me.g() as usize)),
+                ..E
+            },
+        ),
+        // Catacomb Crasher (37.2.2): Whenever you would summon an excess minion, give your
+        // minions +3/+2 (+6/+4) permanently.
+        (
+            "BG30_129",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::SummonFailed { side, .. } if *side == me.side) {
+                        for t in c.friendly(me.side) {
+                            c.buff_perm(me.side, t, 3 * me.g(), 2 * me.g());
+                        }
+                    }
+                }),
+                listens: ev::SUMMON_FAILED,
+                ..E
+            },
+        ),
     ]
 }

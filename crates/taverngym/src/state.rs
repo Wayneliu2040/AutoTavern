@@ -122,6 +122,9 @@ pub struct Minion {
     /// Deathrattles gained from other cards (Fish of N'Zoth); only their Deathrattle runs.
     #[serde(default)]
     pub gained_dr: Vec<CardId>,
+    /// Temporary Deathrattles copied until next turn (Cunning Chameleon `BG37_321`).
+    #[serde(default)]
+    pub temp_dr: Vec<CardId>,
     /// 37.2 Mission accumulated progress (0..=mission_goal).
     #[serde(default)]
     pub mission_progress: i32,
@@ -187,6 +190,7 @@ impl Minion {
             cycle: 0,
             cycle_turn: 0,
             gained_dr: Vec::new(),
+            temp_dr: Vec::new(),
             mission_progress: 0,
             mission_goal: d.mission_goal,
             mission_done: false,
@@ -598,6 +602,11 @@ pub struct PlayerStats {
     /// "Minions of <type> in the Tavern have +a/+h this game": (types mask, a, h).
     #[serde(default)]
     pub tavern_race: Vec<(u16, i32, i32)>,
+    /// "Minions in the Tavern from Tier 3 and below have +a/+h this game" (Void Pup Trainer).
+    #[serde(default)]
+    pub tavern_low_tier_atk: i32,
+    #[serde(default)]
+    pub tavern_low_tier_hp: i32,
     /// "Improve your future X" counters.
     pub baller_bonus: i32,
     pub lobster_bonus: i32,
@@ -626,6 +635,9 @@ pub struct PlayerStats {
     #[serde(default)]
     pub last_returned_max: i32,
     pub damage_taken_outside_combat: i32,
+    /// Total damage your hero has taken this game (including combat and self-damage; Pain Promoter).
+    #[serde(default)]
+    pub hero_damage_taken: i32,
     pub spell_discount_next: i32,
     /// Spells cast this turn (reset at turn start).
     pub spells_cast_turn: i32,

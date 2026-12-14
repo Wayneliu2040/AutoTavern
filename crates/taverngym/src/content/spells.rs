@@ -546,6 +546,12 @@ pub fn make_golden(m: &mut Minion) {
     }
     m.triple_reward = true;
     m.activations = 0;
+    // Mission minions (37.2.2): making a completed Mission minion Golden restarts its Mission
+    // for the Golden reward; an in-progress Mission keeps its progress.
+    if m.mission_goal > 0 && (m.mission_done || m.mission_progress >= m.mission_goal) {
+        m.mission_progress = 0;
+        m.mission_done = false;
+    }
     if let Some(s) = script(g) {
         // Uses counted up this turn start again; uses counted down are set by `on_create`.
         if s.has_flag(flag::TURN_USES) {

@@ -842,11 +842,11 @@ fn scarlet_skull(c: &mut Ctx, me: Me) {
     }
 }
 
-/// Humming Bird: a combat-wide aura (`SideState::beast_atk_aura`), so Beasts summoned later
-/// get it too, once, even after the Bird dies.
+/// Humming Bird (37.2.2): a combat-wide aura (`SideState::all_atk_aura`), so all minions
+/// summoned later get +1 (+2) Attack too, even after the Bird dies.
 fn humming_bird(c: &mut Ctx, me: Me) {
-    c.cs[me.side].beast_atk_aura += me.g();
-    for e in c.friendly_where(me.side, |m| m.is(Races::BEAST)) {
+    c.cs[me.side].all_atk_aura += me.g();
+    for e in c.friendly(me.side) {
         c.buff(e, me.g(), 0);
     }
 }
@@ -1006,7 +1006,7 @@ fn boom_in_a_box(c: &mut Ctx, me: Me) {
 }
 
 fn plaguerunner(c: &mut Ctx, me: Me) {
-    let v = if c.combat { 2 } else { 4 } * me.g();
+    let v = if c.combat { 3 } else { 6 } * me.g();
     c.bump_player_stat(me.side, |st| {
         st.undead_atk = st.undead_atk.saturating_add(v)
     });
@@ -1045,17 +1045,14 @@ fn cutthroat_kthir(c: &mut Ctx, me: Me, e: &Event) {
 
 // ---------------------------------------------------------------------- tier 5
 
-/// Goldrinn: Beasts have +7/+7 until next turn -- in combat a combat-wide aura, so Beasts summoned
-/// later get it too (33.2.2 wording "rest of this combat").
+/// Goldrinn, the Great Wolf (37.2.2): Deathrattle: Your Beasts have +6/+6 (+12/+12) this game
+/// (wherever they are).
 fn goldrinn(c: &mut Ctx, me: Me) {
-    let k = 7 * me.g();
-    if c.combat {
-        c.cs[me.side].beast_atk_aura += k;
-        c.cs[me.side].beast_hp_aura += k;
-    }
-    for e in c.friendly_where(me.side, |m| m.is(Races::BEAST)) {
-        c.buff_temp(e, k, k);
-    }
+    let k = 6 * me.g();
+    c.bump_player_stat(me.side, |s| {
+        s.beast_atk = s.beast_atk.saturating_add(k);
+        s.beast_hp = s.beast_hp.saturating_add(k);
+    });
 }
 
 fn ghastcoiler(c: &mut Ctx, me: Me) {

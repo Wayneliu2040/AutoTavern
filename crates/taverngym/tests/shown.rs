@@ -74,7 +74,6 @@ fn fresh_cards_show_their_printed_numbers() {
             "BG34_PreMadeChamp_004", "BG34_PreMadeChamp_004_G",
             "BG34_PreMadeChamp_013", "BG34_PreMadeChamp_013_G",
             "BG36_344", "BG36_344_G",
-            "BG36_763", "BG36_763_G",
         ];
         if PENDING_37_2_2_SCRIPTS.contains(&d.id.as_str()) {
             continue;

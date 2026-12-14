@@ -282,7 +282,7 @@ fn ashen_corruptor_rewinds_hero_damage_and_buffs_the_tavern() {
         assert_eq!(life(&g), before, "{corruptor}: the damage is rewound");
         assert_eq!(
             shop_stats(&g),
-            vec![(2 + k / 2, 1 + k), (3 + k / 2, 3 + k)],
+            vec![(2 + k / 2, 1 + k / 2), (3 + k / 2, 3 + k / 2)],
             "{corruptor}"
         );
     }
@@ -296,7 +296,7 @@ fn ashen_corruptor_tavern_buff_is_gone_next_turn() {
     shop(&mut g, &[CYCLONE, GUARD]);
     give(&mut g, 0, WRATH_WEAVER);
     play_last(&mut g, 0);
-    assert_eq!(shop_stats(&g), vec![(2 + 1, 1 + 2), (3 + 1, 3 + 2)]);
+    assert_eq!(shop_stats(&g), vec![(2 + 1, 1 + 1), (3 + 1, 3 + 1)]);
     let kept: Vec<_> = g.players[0].shop.iter().map(|s| s.sid).collect();
     g.apply(0, Action::Freeze).unwrap();
     end_turn_all(&mut g);

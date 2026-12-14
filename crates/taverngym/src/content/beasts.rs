@@ -29,36 +29,25 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Treasure Parrot: once this deals 35 damage, get 1 (2) Golden Touch. Fires once; a
-        // golden made from Parrots can fire again, starting from the unfired copy closest
-        // to 35.
+        // Treasure Parrot (37.2.2 Mission): Mission: Once this deals 30 damage, get 1 (2) Golden
+        // Touch(es). (30 left!)
         (
             "BG36_763",
             Script {
-                on_merge: Some(|g, parts| {
-                    g.counter = parts
-                        .iter()
-                        .map(|m| m.counter)
-                        .filter(|c| *c < 35)
-                        .max()
-                        .unwrap_or(0);
-                }),
                 on_event: Some(|c, me, e| {
-                    let Event::Damaged { amount, source, .. } = e else {
-                        return;
-                    };
-                    if *source != me.eid || *amount <= 0 {
-                        return;
-                    }
-                    let before = c.minion(me.eid).map(|m| m.counter).unwrap_or(0);
-                    let after = c.counter_perm(me.side, me.eid, *amount);
-                    if before < 35 && after >= 35 {
+                    if let Event::Damaged { amount, source, .. } = e
+                        && *source == me.eid
+                        && *amount > 0
+                        && c.advance_mission(me.side, me.eid, *amount)
+                    {
                         give_n(c, me.side, "BG28_830", me.g() as usize);
                     }
                 }),
                 listens: ev::DAMAGED,
-                // "Once this deals 35 damage, get a Golden Touch. (35 left!)"
-                shown: Some(|_, sh| vec![35, (35 - sh.counter()).max(0)]),
+                shown: Some(|_, sh| {
+                    let left = (30 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![30, left]
+                }),
                 ..E
             },
         ),
@@ -232,6 +221,171 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 }),
                 // "When you sell this, Discover a Tier 1 minion. (Improves each turn!)"
                 shown: Some(|_, sh| vec![sh.counter().saturating_add(1).clamp(1, 6)]),
+                ..E
+            },
+        ),
+        // ---- 37.2.2 new & returning Beasts (Phase 1C-2) ----
+        // Young Mukla: Battlecry: Get 2 (4) Tavern Dish Bananas.
+        (
+            "BG37_325",
+            Script {
+                battlecry: Some(|c, me, _| give_n(c, me.side, "BG28_897", 2 * me.g() as usize)),
+                ..E
+            },
+        ),
+        // Great Wolf Cub: Battlecry: Get 1 (2) Goldrinn's Blessing(s).
+        (
+            "BG37_322",
+            Script {
+                battlecry: Some(|c, me, _| give_n(c, me.side, "BG37_320", me.g() as usize)),
+                ..E
+            },
+        ),
+        // Flying Monkey: Deathrattle: Get 2 (4) Tavern Dish Bananas.
+        (
+            "BG37_326",
+            Script {
+                deathrattle: Some(|c, me| give_n(c, me.side, "BG28_897", 2 * me.g() as usize)),
+                ..E
+            },
+        ),
+        // Cunning Chameleon: Activate (2): Discover 1 (2) Deathrattle minion(s). Copy their
+        // Deathrattle(s) until next turn.
+        (
+            "BG37_321",
+            Script {
+                activate: Some((2, TargetSpec::None, |c, me, _| {
+                    c.set_card_data(me.side, cid("BG37_321"), me.eid as i32);
+                    let tier = c.tier(me.side);
+                    for _ in 0..me.g() {
+                        c.discover_minion(me.side, me.card, 3, |d| {
+                            d.mech.has(Mech::DEATHRATTLE) && d.tier <= tier
+                        });
+                    }
+                })),
+                discover_pick: Some(|c, side, _source, item| {
+                    let eid = c.card_data(side, cid("BG37_321")) as EntityId;
+                    let picked = item.card();
+                    if eid != 0
+                        && let Some(m) = c.minion_mut(eid)
+                    {
+                        m.temp_dr.push(picked);
+                    }
+                    Some(item)
+                }),
+                ..E
+            },
+        ),
+        // Great Direwolf: Rally: Get 1 (2) Goldrinn's Blessing(s).
+        (
+            "BG37_327",
+            Script {
+                rally: Some(|c, me, _| give_n(c, me.side, "BG37_320", me.g() as usize)),
+                ..E
+            },
+        ),
+        // U'cha the Mighty: Deathrattle: Summon a 2/2 (4/4) Monkey. (Improved by each Tavern
+        // spell you've cast this game!)
+        (
+            "BG37_330",
+            Script {
+                deathrattle: Some(|c, me| {
+                    let n = c
+                        .player_ref(me.side)
+                        .map_or(0, |p| p.stats.tavern_spells_cast);
+                    let s = 2i32
+                        .saturating_mul(me.g())
+                        .saturating_mul(1i32.saturating_add(n));
+                    let mut m = c.new_minion(me.side, cid("BG37_330t"));
+                    // Base token is 1/1 (+ any permanent Beast auras); add delta so auras stack.
+                    m.add_stats(s.saturating_sub(1), s.saturating_sub(1));
+                    c.summon(me.side, me.pos, m);
+                }),
+                shown: Some(|c, sh| {
+                    let n = c
+                        .player_ref(sh.side)
+                        .map_or(0, |p| p.stats.tavern_spells_cast);
+                    let s = 2i32
+                        .saturating_mul(sh.g())
+                        .saturating_mul(1i32.saturating_add(n));
+                    vec![s, s]
+                }),
+                ..E
+            },
+        ),
+        // Ribbiting Magician: Avenge (3): Your Tavern spells give an extra +2/+1 (+4/+2) this game.
+        (
+            "BG37_323",
+            Script {
+                avenge: Some((3, 3, |c, me| {
+                    if let Some(p) = c.player(me.side) {
+                        p.stats.spell_atk = p.stats.spell_atk.saturating_add(2 * me.g());
+                        p.stats.spell_hp = p.stats.spell_hp.saturating_add(me.g());
+                    }
+                })),
+                ..E
+            },
+        ),
+        // Elder Moonbeast: Whenever you cast a spell on this, give your Beasts +3/+3 (+6/+6)
+        // this game (wherever they are).
+        (
+            "BG37_328",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if aimed_at_me(c, me, e) {
+                        let k = 3 * me.g();
+                        c.bump_player_stat(me.side, |s| {
+                            s.beast_atk = s.beast_atk.saturating_add(k);
+                            s.beast_hp = s.beast_hp.saturating_add(k);
+                        });
+                    }
+                }),
+                listens: ev::SPELL_CAST,
+                ..E
+            },
+        ),
+        // Manasaber: Deathrattle: Summon two (four) 0/1 Cublings with Taunt.
+        (
+            "BG26_800",
+            Script {
+                deathrattle: Some(|c, me| summon_n(c, me, "BG26_800t", 2 * me.g() as usize, false)),
+                ..E
+            },
+        ),
+        // Alleycat: Battlecry: Summon a 1/1 (2/2) Cat.
+        (
+            "BG_CFM_315",
+            Script {
+                battlecry: Some(|c, me, _| {
+                    let pos = c.locate(me.eid).map_or(c.boards[me.side].len(), |(_, i)| i + 1);
+                    let mut m = c.new_minion(me.side, cid("BG_CFM_315t"));
+                    if me.golden {
+                        m.add_stats(1, 1);
+                    }
+                    c.summon(me.side, pos, m);
+                }),
+                ..E
+            },
+        ),
+        // Monstrous Macaw: Rally: Trigger your left-most Deathrattle (twice) (except this minion's).
+        (
+            "BGS_078",
+            Script {
+                rally: Some(|c, me, _| {
+                    for _ in 0..me.g() {
+                        let left = c.boards[me.side]
+                            .iter()
+                            .find(|m| {
+                                m.alive()
+                                    && m.eid != me.eid
+                                    && crate::script::minion_has(m, crate::script::Hook::Deathrattle)
+                            })
+                            .map(|m| m.eid);
+                        if let Some(t) = left {
+                            c.trigger_deathrattles(me.side, t);
+                        }
+                    }
+                }),
                 ..E
             },
         ),

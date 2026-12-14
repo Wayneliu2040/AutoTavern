@@ -176,6 +176,7 @@ pub fn minion_has(m: &crate::state::Minion, h: Hook) -> bool {
         .chain(
             m.gained_dr
                 .iter()
+                .chain(m.temp_dr.iter())
                 .copied()
                 .filter(|_| matches!(h, Hook::Deathrattle)),
         )

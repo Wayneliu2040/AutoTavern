@@ -436,8 +436,9 @@ pub struct SideState {
     pub stored: std::collections::HashMap<EntityId, Vec<Minion>>,
     /// Full death snapshots only when Timewarped Radio Star can copy a dead killer.
     pub dead_copies: std::collections::HashMap<EntityId, Minion>,
-    /// Humming Bird / Goldrinn: stats your Beasts have for the rest of this combat (also
-    /// later summons, even after the source dies).
+    /// Humming Bird (37.2.2): Attack all your minions have for the rest of this combat.
+    pub all_atk_aura: i32,
+    /// Beast-only combat-wide aura (e.g. Timewarped Goldrinn).
     pub beast_atk_aura: i32,
     pub beast_hp_aura: i32,
 }
@@ -878,9 +879,11 @@ impl<'g> Ctx<'g> {
         if self.board_full(side) {
             // The minion is dropped: a pool copy it holds goes back (found by the fuzzer:
             // a copy summoned onto a full board leaked its pool copy).
+            let (card, races) = (m.card, m.races);
             if !self.combat {
                 self.g.pool.return_minion(&m);
             }
+            self.emit(Event::SummonFailed { side, card, races });
             return None;
         }
         let pos = pos.min(self.boards[side].len());
@@ -906,8 +909,14 @@ impl<'g> Ctx<'g> {
             }
         }
         let eid = m.eid;
-        let aura = if self.combat && m.is(Races::BEAST) {
-            (self.cs[side].beast_atk_aura, self.cs[side].beast_hp_aura)
+        let aura = if self.combat {
+            let mut a = self.cs[side].all_atk_aura;
+            let mut h: i32 = 0;
+            if m.is(Races::BEAST) {
+                a = a.saturating_add(self.cs[side].beast_atk_aura);
+                h = h.saturating_add(self.cs[side].beast_hp_aura);
+            }
+            (a, h)
         } else {
             (0, 0)
         };
@@ -2027,6 +2036,7 @@ impl<'g> Ctx<'g> {
             std::iter::once(m.card)
                 .chain(m.attached.iter().copied())
                 .chain(m.gained_dr.iter().copied())
+                .chain(m.temp_dr.iter().copied())
         };
         if !cards().any(|c| script(c).is_some_and(|s| s.deathrattle.is_some())) {
             return;
@@ -2153,10 +2163,12 @@ impl<'g> Ctx<'g> {
                     gem_hp: m.gem_hp,
                     counter: m.counter,
                     had_deathrattle: crate::script::minion_has(m, crate::script::Hook::Deathrattle)
-                        || !m.gained_dr.is_empty(),
+                        || !m.gained_dr.is_empty()
+                        || !m.temp_dr.is_empty(),
                     deathrattle_cards: std::iter::once(m.card)
                         .chain(m.attached.iter().copied())
                         .chain(m.gained_dr.iter().copied())
+                        .chain(m.temp_dr.iter().copied())
                         .filter(|&card| script(card).is_some_and(|s| s.deathrattle.is_some()))
                         .collect(),
                     races: m.races,
@@ -2319,6 +2331,7 @@ impl<'g> Ctx<'g> {
             m.tavern_temp_hp = dead.tavern_temp_hp;
             m.temp_kw = dead.temp_kw;
             m.gained_dr = dead.gained_dr.clone();
+            m.temp_dr = dead.temp_dr.clone();
             m.shield_max = dead.shield_max;
         } else {
             // A normal Reborn is a fresh card with 1 Health: no enchantments, Magnetic parts or
@@ -3182,6 +3195,7 @@ impl<'g> Ctx<'g> {
         if !combat {
             p.stats.damage_taken_outside_combat += amount;
         }
+        p.stats.hero_damage_taken = p.stats.hero_damage_taken.saturating_add(amount);
         self.bump_player_stat(side, |_| {});
         let prev = self.rewind.replace((side, absorbed, amount - absorbed));
         let prev_by = std::mem::replace(&mut self.hero_hit_by, self.src);
@@ -3803,6 +3817,17 @@ impl<'g> Ctx<'g> {
         let tkw = Kw(tkw.0 & !g.kw.0);
         g.kw.set(tkw);
         g.temp_kw = tkw;
+        // Mission minions (37.2.2): a Golden copy resumes the highest unfinished Mission progress
+        // among its parts (or restarts at 0 if every part already completed its Mission).
+        if g.mission_goal > 0 {
+            g.mission_progress = parts
+                .iter()
+                .filter(|m| !m.mission_done && m.mission_progress < g.mission_goal)
+                .map(|m| m.mission_progress)
+                .max()
+                .unwrap_or(0);
+            g.mission_done = false;
+        }
         // A fresh golden has a full shield, including a multi-hit one carried over from a part
         // (the new instance starts at 1 hit when its card has Divine Shield).
         if g.has(Kw::DIVINE_SHIELD) {
@@ -5181,6 +5206,10 @@ fn bonus_of(
         // Flourishing Frostling: +2/+1 per Elemental played this game.
         atk += 2 * g * (st.elementals_played as i64);
         hp += g * (st.elementals_played as i64);
+    } else if normal == crate::cardid!("BG37_007") {
+        // Pain Promoter (37.2.2): +1/+2 (+2/+4) per damage your hero has taken this game.
+        atk += g * (st.hero_damage_taken as i64);
+        hp += 2 * g * (st.hero_damage_taken as i64);
     } else if normal == ids.knight {
         atk += 4 * g * (st.eternal_knight_deaths as i64) + 4 * (st.knight_bonus as i64);
         hp += 2 * g * (st.eternal_knight_deaths as i64) + 2 * (st.knight_bonus as i64);

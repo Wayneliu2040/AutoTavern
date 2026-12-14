@@ -207,8 +207,9 @@ fn ashen_and_living_nightmare_mix_asymmetric_bonuses_without_losing_purchase_sta
     });
     g.apply(0, Action::Buy(0)).unwrap(); // Living Nightmare triggers on a purchase.
     g.with_recruit(0, |c| c.refresh_shop(0));
+    // Ashen Corruptor (37.2.2: +1/+1) + Living Nightmare (+2/+2) -> (+3/+3).
     for m in g.players[0].shop.iter().filter_map(|s| s.item.as_minion()) {
-        assert_eq!((m.temp_atk, m.temp_hp), (3, 4));
+        assert_eq!((m.temp_atk, m.temp_hp), (3, 3));
     }
     let bought = g.players[0].shop[0].item.as_minion().unwrap().clone();
     g.apply(0, Action::Buy(0)).unwrap();
