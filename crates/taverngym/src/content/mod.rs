@@ -73,6 +73,7 @@ pub use trinkets_p6::{
     resolve_eclipse, sync_held_trinket_auras,
 };
 pub use trinkets_p8::writhing_tentacles;
+pub use tw_3722_minor::on_discard_minion as tw_tumor_on_discard;
 pub use yogg::wheel_of_yogg;
 pub mod helpful;
 mod putricide;
@@ -91,6 +92,7 @@ mod tw_elementals;
 mod tw_murlocs_mechs;
 mod tw_quilboar_neutral;
 mod tw_spells;
+mod tw_3722_minor;
 mod tw_undead;
 mod undead;
 
@@ -205,6 +207,7 @@ pub fn all_scripts() -> Vec<(&'static str, Script)> {
     v.extend(tw_murlocs_mechs::scripts());
     v.extend(tw_quilboar_neutral::scripts());
     v.extend(tw_spells::scripts());
+    v.extend(tw_3722_minor::scripts());
     v
 }
 
@@ -416,7 +419,8 @@ pub fn schedule(c: &mut Ctx, side: Side, s: Scheduled) {
 pub fn hand_start_of_turn(c: &mut Ctx, side: Side) {
     let Some(p) = c.owner[side] else { return };
     let lb = cid(LOCKBOX);
-    // Lockboxes: count down, open at 0.
+    let piggy = cid("BG37_Giant_880");
+    // Lockboxes: count down, open at 0; Timewarped Piggy Bank improves +1 Gold each turn in hand.
     let mut opened = 0;
     let hand = &mut c.g.players[p].hand;
     let mut i = 0;
@@ -425,6 +429,10 @@ pub fn hand_start_of_turn(c: &mut Ctx, side: Side) {
             Item::Spell { card, data } if *card == lb => {
                 *data -= 1;
                 *data <= 0
+            }
+            Item::Spell { card, data } if *card == piggy => {
+                *data = data.saturating_add(1);
+                false
             }
             _ => false,
         };

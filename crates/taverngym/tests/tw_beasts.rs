@@ -396,28 +396,28 @@ fn jungle_king_buffs_summoned_beasts_and_improves_with_spells() {
     assert!(g.players[0].board[0].has(Kw::STEALTH));
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 4)]);
-    // A spell improves it: +8/+6.
+    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 5)]);
+    // A spell improves it: +8/+8.
     give(&mut g, 0, "BG28_810");
     play_last(&mut g, 0);
     assert_eq!(g.players[0].board[0].counter, 1);
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 4), (9, 7)]);
+    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 5), (9, 9)]);
     // A non-Beast gets nothing; in combat the buff applies to summons too.
     {
         let mut c = combat_ctx(&mut g);
         c.summon_card(0, 3, cid("BG_ICC_026t"), 1);
         c.summon_card(0, 4, cid(TABBYCAT), 1);
         assert_eq!((c.boards[0][3].atk, c.boards[0][3].hp), (1, 1));
-        assert_eq!((c.boards[0][4].atk, c.boards[0][4].hp), (9, 7));
+        assert_eq!((c.boards[0][4].atk, c.boards[0][4].hp), (9, 9));
     }
 
-    // Golden: +8/+6, improved by +8/+6.
+    // Golden (37.2.2): +8/+8, improved by +8/+8 -> +16/+16 on 1/1 Tabbycat = 17/17.
     set_board(&mut g, 0, &["BG34_PreMadeChamp_004_G"]);
     give(&mut g, 0, "BG28_810");
     play_last(&mut g, 0);
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(16, 22), (17, 13)]);
+    assert_eq!(stats(&g, 0), vec![(16, 22), (17, 17)]);
 }

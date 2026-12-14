@@ -1151,6 +1151,20 @@ impl<'g> Ctx<'g> {
         if atk > 0 || hp > 0 {
             self.stat_watchers(eid);
             self.timewarp_stat_watchers(eid, atk.max(0));
+            // Timewarped Soldier (BG37_Giant_521): whenever this gains stats outside combat,
+            // also give the (double) stats to your Deity.
+            if !self.combat
+                && let Some((s, i)) = self.locate(eid)
+                && db().normal_of(self.boards[s][i].card) == crate::cardid!("BG37_Giant_521")
+            {
+                let g = if self.boards[s][i].golden { 2 } else { 1 };
+                crate::content::buff_deity(
+                    self,
+                    s,
+                    atk.max(0).saturating_mul(g),
+                    hp.max(0).saturating_mul(g),
+                );
+            }
         }
         self.after_stats(eid);
         // Buddies reacting to stat gains (Titanic Guardian, Sinestra).
@@ -5255,6 +5269,10 @@ fn bonus_of(
         .max(0) as i64;
         atk += 4 * g * other;
         hp += 2 * g * other;
+    } else if normal == crate::cardid!("BG37_Giant_523") {
+        // Timewarped Duke (37.2.2): +3/+3 (+6/+6) for each card you've discarded this game.
+        atk += 3 * g * (st.cards_discarded as i64);
+        hp += 3 * g * (st.cards_discarded as i64);
     }
     // Volumizers: the minion itself and, with `volumizer_attached_grow`, every Volumizer
     // magnetized to it (otherwise `magnetize_onto` adds the bonus of that moment for good).

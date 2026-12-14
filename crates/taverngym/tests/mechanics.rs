@@ -15826,3 +15826,167 @@ fn phase_1c4_hidden_global_rules_37_2_2() {
         );
     }
 }
+
+#[test]
+fn phase_1d1_timewarp_spells_and_second_hero_powers() {
+    // 1. Timewarped Piggy Bank (BG37_Giant_880): starts at 2 Gold, improves +1 each turn in hand.
+    let mut g = game(9861);
+    g.players[0].gold = 0;
+    give(&mut g, 0, "BG37_Giant_880");
+    g.with_recruit(0, |c| taverngym::content::hand_start_of_turn(c, 0));
+    g.apply(0, Action::Play { hand: 0, pos: 0 }).unwrap();
+    assert_eq!(g.players[0].gold, 3, "Piggy Bank improved from 2 to 3 Gold after 1 turn");
+
+    // 2. Timewarped Story (BG37_Giant_889): gives a minion every Bonus Keyword.
+    let mut g = game(9862);
+    set_board(&mut g, 0, &["BG36_345"]);
+    give(&mut g, 0, "BG37_Giant_889");
+    cast_on(&mut g, 0, 0);
+    for k in Kw::BONUS {
+        assert!(g.players[0].board[0].has(k), "missing bonus keyword {k:?}");
+    }
+
+    // 3. Timewarped Wisdomball (BG37_Giant_887) + Timewarped Fuel (BG37_Giant_885).
+    let mut g = game(9863);
+    give(&mut g, 0, "BG37_Giant_887");
+    play_last(&mut g, 0);
+    assert_eq!(
+        g.with_recruit(0, |c| c.turn_data(0, cid("BG37_Giant_887"))),
+        1
+    );
+    give(&mut g, 0, "BG37_Giant_885");
+    play_last(&mut g, 0);
+    assert!(matches!(g.players[0].pending.last(), Some(Pending::Discover { .. })));
+
+    // 4. Power of Clocksworth (BG37_HeroPowerSpell_001) & Power of Buttons (BG37_HeroPowerSpell_003).
+    let mut g = game(9864);
+    g.with_recruit(0, |c| {
+        c.you_cast(0, cid("BG37_HeroPowerSpell_001"), 0, 0, 0);
+    });
+    assert!(g.players[0].has_power_id(cid("BG34_HERO_002p")), "Double Time installed");
+    g.with_recruit(0, |c| {
+        c.you_cast(0, cid("BG37_HeroPowerSpell_003"), 0, 0, 0);
+    });
+    assert!(g.players[0].has_power_id(cid("BG32_HERO_002p")), "Growing Collection installed");
+}
+
+#[test]
+fn phase_1d1_timewarp_hidden_constraints_and_zerus_scout() {
+    // 1. Hero-power blacklists in Timewarp offers:
+    //    - Reno HP bans Clan Trainer (BG37_Giant_891), Skipper (BG34_Giant_072), Future Fighter (BG37_Giant_402).
+    //    - Double Time HP bans Power of Clocksworth (BG37_HeroPowerSpell_001).
+    let mut g = game(9871);
+    g.set_hero_power(0, 0, cid("TB_BaconShop_HP_046")); // Reno
+    g.set_hero_power(0, 1, cid("BG34_HERO_002p")); // Double Time
+    for _ in 0..30 {
+        let minor = g.with_recruit(0, |c| {
+            taverngym::content::timewarp::discover_cards(c, 0, false, 2, 10, false)
+        });
+        assert!(!minor.contains(&cid("BG37_Giant_891")), "Reno HP bans Clan Trainer");
+        assert!(!minor.contains(&cid("BG34_Giant_072")), "Reno HP bans Skipper");
+        assert!(
+            !minor.contains(&cid("BG37_HeroPowerSpell_001")),
+            "Double Time HP bans duplicate Power of Clocksworth"
+        );
+        let major = g.with_recruit(0, |c| {
+            taverngym::content::timewarp::discover_cards(c, 0, true, 2, 10, false)
+        });
+        assert!(!major.contains(&cid("BG37_Giant_402")), "Reno HP bans Future Fighter");
+    }
+
+    // 2. Power of Buttons (BG32_HERO_002p as second HP) excludes Empowered Mirror from trinket offers.
+    let mut g = game(9872);
+    g.set_hero_power(0, 1, cid("BG32_HERO_002p"));
+    g.trinket_universe.push(cid("BGDUO_MagicItem_010t"));
+    for _ in 0..20 {
+        let offer = g.trinket_offer(0, taverngym::cards::CardKind::TrinketGreater);
+        assert!(
+            !offer.contains(&cid("BGDUO_MagicItem_010t")),
+            "Power of Buttons must not offer Empowered Mirror"
+        );
+    }
+
+    // 3. Timewarped Zerus (BG34_Giant_671) never transforms into Sr. Scout or Mission minions.
+    let mut g = game(9873);
+    set_board(&mut g, 0, &["BG34_Giant_671"]);
+    for _ in 0..25 {
+        g.players[0].board[0].activations = 0;
+        g.players[0].board[0].counter = 0;
+        g.players[0].pending.clear();
+        g.apply(0, Action::Activate(0)).unwrap();
+        if let Some(Pending::Discover { options, .. }) = g.players[0].pending.last() {
+            for item in options {
+                let d = db().get(db().normal_of(item.card()));
+                assert_ne!(d.id, "BG37_Giant_895", "Zerus must not offer Sr. Scout");
+                assert!(!d.is_mission(), "Zerus must not offer Mission minion {}", d.id);
+            }
+        }
+    }
+
+    // 4. Timewarped Sr. Scout (BG37_Giant_895): caps at Tier 6 normally, Tier 7 when tier7 unlocked.
+    let mut g = game(9874);
+    set_board(&mut g, 0, &["BG37_Giant_895"]);
+    g.players[0].board[0].counter = 10; // 2 + 10 -> capped at 6
+    g.apply(0, Action::Sell(0)).unwrap();
+    let Some(Pending::Discover { options, .. }) = g.players[0].pending.last() else {
+        panic!("Sr. Scout should offer Discover");
+    };
+    assert!(options.iter().all(|o| db().get(o.card()).tier == 6));
+
+    let mut g = game(9875);
+    g.players[0].tier7 = true;
+    set_board(&mut g, 0, &["BG37_Giant_895"]);
+    g.players[0].board[0].counter = 10; // 2 + 10 -> capped at 7!
+    g.apply(0, Action::Sell(0)).unwrap();
+    let Some(Pending::Discover { options, .. }) = g.players[0].pending.last() else {
+        panic!("Sr. Scout with tier7 should offer Tier 7 Discover");
+    };
+    assert!(options.iter().all(|o| db().get(o.card()).tier == 7));
+}
+
+#[test]
+fn phase_1d1_minor_timewarp_minions_and_eternus_compat() {
+    // 1. Timewarped Muscle-o-Tron (BG37_170): Magnetize 3 Mechs -> doubles stats!
+    let mut g = game(9881);
+    set_board(&mut g, 0, &["BG37_170"]); // 6/6
+    for _ in 0..3 {
+        give(&mut g, 0, "BG_BOT_911"); // 2/4 Magnetic
+        g.apply(0, Action::Magnetize { hand: 0, board: 0 }).unwrap();
+    }
+    assert!(g.players[0].board[0].mission_done);
+    // 6 + 6 = 12 atk -> doubled = 24; 6 + 12 = 18 hp -> doubled = 36.
+    assert_eq!(stats(&g, 0)[0], (24, 36));
+
+    // 2. Timewarped Clan Trainer (BG37_Giant_891): Activate (3) doubles 2 lowest-Attack minions.
+    let mut g = game(9882);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG37_Giant_891", "BG36_345", "BG36_345"]);
+    g.players[0].board[0].set_stats(10, 10);
+    g.players[0].board[1].set_stats(2, 5);
+    g.players[0].board[2].set_stats(3, 4);
+    g.apply(0, Action::Activate(0)).unwrap();
+    assert_eq!(stats(&g, 0)[0], (10, 10), "highest-Attack untouched");
+    assert_eq!(stats(&g, 0)[1], (4, 10), "lowest-Attack doubled");
+    assert_eq!(stats(&g, 0)[2], (6, 8), "second-lowest doubled");
+
+    // 3. Timewarped Reflector (BG37_Giant_896): Tavern spell on friendly minion also casts on left neighbor.
+    let mut g = game(9883);
+    set_board(&mut g, 0, &["BG36_345", "BG37_Giant_896"]); // 3/3, 7/7
+    give(&mut g, 0, "BG28_897"); // Banana +2/+2
+    cast_on(&mut g, 0, 1); // cast on Reflector -> left neighbor gets Banana too!
+    assert_eq!(stats(&g, 0)[0], (5, 5));
+    assert_eq!(stats(&g, 0)[1], (9, 9));
+
+    // 4. Timewarped Duke (BG37_Giant_523) + Timewarped Tumor (BG37_Giant_525) on minion discard.
+    let mut g = game(9884);
+    set_board(&mut g, 0, &["BG37_Giant_523", "BG37_Giant_525"]); // 3/3, 2/8
+    give(&mut g, 0, "BG_BOT_911"); // 2/4 DS Taunt in hand
+    let hid = g.players[0].hand[0].hid;
+    g.with_recruit(0, |c| {
+        taverngym::recruit::discard_card(c, 0, hid);
+    });
+    assert_eq!(stats(&g, 0)[0], (6, 6), "Duke gained +3/+3 for 1 discard");
+    assert_eq!(stats(&g, 0)[1], (4, 12), "Tumor gained discarded minion stats");
+    assert!(g.players[0].board[1].has(Kw::DIVINE_SHIELD));
+    assert!(g.players[0].board[1].has(Kw::TAUNT));
+}

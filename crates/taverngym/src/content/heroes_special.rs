@@ -37,7 +37,12 @@ pub fn discover_with_gift(c: &mut Ctx, side: Side, source: CardId, min: u8, max:
             .filter(|g| c.g.gift_universe.contains(g))
             .collect()
     } else {
-        window_gifts(c)
+        let w = window_gifts(c);
+        if w.is_empty() {
+            c.g.gift_universe.clone()
+        } else {
+            w
+        }
     };
     let cands: Vec<CardId> =
         c.g.universe
@@ -48,13 +53,71 @@ pub fn discover_with_gift(c: &mut Ctx, side: Side, source: CardId, min: u8, max:
                 def.tier >= min
                     && def.tier <= max
                     && c.g.pool.get(*x) > 0
-                    && crate::recruit::gift_discoverable(def, turn)
+                    && (turn < 4 || crate::recruit::gift_discoverable(def, turn))
             })
             .collect();
     c.gift_start = trastath;
     let options = gifted_options(c, side, &cands, 3, &gifts, Races::NONE, false);
     c.gift_start = false;
     c.offer_discover(side, source, options);
+}
+
+/// Discover a minion of `race` (or any pool minion if `race.is_none()`, tier <= owner's tier)
+/// with a fitting Dark Gift (Timewarped Telescope `BG37_Giant_882`).
+pub fn discover_with_gift_race(c: &mut Ctx, side: Side, source: CardId, race: Races) {
+    let d = db();
+    let tier = c.tier(side);
+    let turn = c.g.turn;
+    let w = window_gifts(c);
+    let gifts = if w.is_empty() {
+        c.g.gift_universe.clone()
+    } else {
+        w
+    };
+    let cands: Vec<CardId> = c
+        .g
+        .universe
+        .iter()
+        .copied()
+        .filter(|x| {
+            let def = d.get(*x);
+            def.tier <= tier
+                && (race.is_none() || def.races.intersects(race))
+                && c.g.pool.get(*x) > 0
+                && (turn < 4 || crate::recruit::gift_discoverable(def, turn))
+        })
+        .collect();
+    let options = gifted_options(c, side, &cands, 3, &gifts, Races::NONE, false);
+    c.offer_discover(side, source, options);
+}
+
+/// Discover 1 of 3 Dark Gifts to attach to a plain copy of `card` (Timewarped Rite of Atrocity
+/// `BG37_Giant_886`).
+pub fn discover_gift_for_copy(c: &mut Ctx, side: Side, source: CardId, card: CardId) {
+    let normal = db().normal_of(card);
+    let def = db().get(normal);
+    let mut gifts: Vec<CardId> = window_gifts(c)
+        .into_iter()
+        .filter(|g| super::gifts::gift_fits(c, side, *g, def, def.tier))
+        .collect();
+    if gifts.is_empty() {
+        gifts = window_gifts(c);
+    }
+    c.g.rng.shuffle(&mut gifts);
+    let options: Vec<Item> = gifts
+        .into_iter()
+        .take(3)
+        .map(|g| {
+            let mut m = c.new_minion(side, normal);
+            m.attach(g, 0);
+            Item::Minion(m)
+        })
+        .collect();
+    if options.is_empty() {
+        c.give_card(side, normal);
+    } else {
+        c.offer_discover(side, source, options);
+    }
 }
 
 fn passive(s: Script) -> Script {

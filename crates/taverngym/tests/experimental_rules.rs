@@ -397,7 +397,7 @@ fn minor_visit_includes_second_power_and_offers_have_fixed_shape() {
             assert_eq!(
                 offer
                     .iter()
-                    .filter(|x| db().get(x.0.card()).id.starts_with("BG34_HeroPowerSpell_"))
+                    .filter(|x| db().get(x.0.card()).id.contains("_HeroPowerSpell_"))
                     .count(),
                 usize::from(!major)
             );

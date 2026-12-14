@@ -73,6 +73,10 @@ fn take_source(c: &mut Ctx, side: Side) -> bool {
         }
         return c.g.rng.below(2) == 0;
     }
+    // Timewarped Wisdomball (BG37_Giant_887): your Refreshes this turn will occasionally be helpful.
+    if c.turn_data(side, cid("BG37_Giant_887")) > 0 {
+        return c.g.rng.below(2) == 0;
+    }
     false
 }
 

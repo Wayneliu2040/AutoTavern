@@ -74,17 +74,17 @@ fn kiljaeden_offers_two_boosted_demons_and_upgrades_each_turn() {
     g.players[0].gold = 10;
     set_board(&mut g, 0, &["BG34_Giant_313"]);
     g.apply(0, Action::Refresh).unwrap();
-    assert_eq!(boosted_demons(&g, 7), 2);
-    // Next turn: upgraded once, +14/+14.
+    assert_eq!(boosted_demons(&g, 11), 2);
+    // Next turn: upgraded once, +22/+22.
     end_turn_all(&mut g);
     assert_eq!(g.players[0].board[0].counter, 1);
     g.players[0].gold = 10;
     g.apply(0, Action::Refresh).unwrap();
-    assert_eq!(boosted_demons(&g, 14), 2);
-    // Golden: +14/+14 from the start.
+    assert_eq!(boosted_demons(&g, 22), 2);
+    // Golden: +22/+22 from the start.
     set_board(&mut g, 0, &["BG34_Giant_313_G"]);
     g.apply(0, Action::Refresh).unwrap();
-    assert_eq!(boosted_demons(&g, 14), 2);
+    assert_eq!(boosted_demons(&g, 22), 2);
 }
 
 #[test]
@@ -199,8 +199,8 @@ fn overfiend_buffs_demons_after_buying_a_card() {
 }
 
 #[test]
-fn imp_filtrator_buffs_the_tavern_per_8_gold_spent() {
-    for (id, v) in [("BG34_PreMadeChamp_013", 3), ("BG34_PreMadeChamp_013_G", 6)] {
+fn imp_filtrator_buffs_the_tavern_per_7_gold_spent() {
+    for (id, v) in [("BG34_PreMadeChamp_013", 4), ("BG34_PreMadeChamp_013_G", 8)] {
         let mut g = game(9180);
         set_board(&mut g, 0, &[id]);
         g.players[0].gold = 20;
@@ -208,8 +208,8 @@ fn imp_filtrator_buffs_the_tavern_per_8_gold_spent() {
         assert!(!before.is_empty());
         g.with_recruit(0, |c| c.spend_gold(0, 5));
         assert_eq!(g.players[0].stats.tavern_atk, 0);
-        assert_eq!(g.players[0].board[0].counter, 5, "3 Gold left");
-        g.with_recruit(0, |c| c.spend_gold(0, 11)); // 16 in all: twice
+        assert_eq!(g.players[0].board[0].counter, 5, "2 Gold left");
+        g.with_recruit(0, |c| c.spend_gold(0, 9)); // 14 in all: twice
         let st = &g.players[0].stats;
         assert_eq!((st.tavern_atk, st.tavern_hp), (2 * v, 2 * v));
         let want: Vec<(i32, i32)> = before.iter().map(|b| (b.0 + 2 * v, b.1 + 2 * v)).collect();

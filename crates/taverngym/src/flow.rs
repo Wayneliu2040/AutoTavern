@@ -680,12 +680,26 @@ impl Game {
         let menagerie = |t: CardId| MENAGERIE.contains(&d.get(t).id.as_str());
         let typed = |t: CardId| !types(t).is_none() || menagerie(t);
         let is_in = |t: CardId| types(t).intersects(in_types) || (menagerie(t) && in_menagerie);
+        // Power of Buttons (BG37_HeroPowerSpell_003 -> BG32_HERO_002p as second Hero Power):
+        // never offers Empowered Mirror (BGDUO_MagicItem_010 / BGDUO_MagicItem_010t).
+        let buttons_second_hp = self.players[p]
+            .powers
+            .get(1)
+            .is_some_and(|h| d.get(h.card).id == "BG32_HERO_002p");
         // (card, pivot?)
         let cands: Vec<(CardId, bool)> = self
             .trinket_universe
             .iter()
             .copied()
-            .filter(|t| d.get(*t).kind == kind && self.trinket_eligible(p, *t))
+            .filter(|t| {
+                d.get(*t).kind == kind
+                    && self.trinket_eligible(p, *t)
+                    && !(buttons_second_hp
+                        && matches!(
+                            d.get(*t).id.as_str(),
+                            "BGDUO_MagicItem_010" | "BGDUO_MagicItem_010t"
+                        ))
+            })
             .map(|t| (t, typed(t) && !is_in(t)))
             // A typed trinket you're not in is only offered if it can be discounted.
             .filter(|(t, pivot)| !pivot || DISCOUNTABLE.contains(&d.get(*t).id.as_str()))

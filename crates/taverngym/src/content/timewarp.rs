@@ -35,18 +35,52 @@ fn card_ok(c: &Ctx, side: Side, d: &CardDef) -> bool {
     };
     let board = &c.boards[side];
     let hero = pl.hero.map(|h| db().get(h).id.as_str()).unwrap_or("");
+    let has_hp = |ids: &[&str]| {
+        pl.powers
+            .iter()
+            .any(|h| ids.contains(&db().get(h.card).id.as_str()))
+    };
     let has = |f: fn(&Minion) -> bool| board.iter().any(f);
+    // 37.2.2 hidden hero-power blacklists (apply to both primary & second Hero Power):
+    const CLAN_SKIPPER_BAN_HPS: [&str; 6] = [
+        "BG26_HERO_104p",       // Rock Master Voone
+        "TB_BaconShop_HP_046",  // Reno Jackson
+        "BG31_HERO_005p",       // Zerek, Master Cloner
+        "BG37_HERO_301p",       // Eternus
+        "BG34_HERO_004p",       // Morchie (Mirok)
+        "BG23_HERO_306p",       // Sylvanas Windrunner
+    ];
+    const FUTURE_FIGHTER_BAN_HPS: [&str; 9] = [
+        "BG26_HERO_104p",       // Rock Master Voone
+        "TB_BaconShop_HP_046",  // Reno Jackson
+        "BG31_HERO_005p",       // Zerek, Master Cloner
+        "BG23_HERO_306p",       // Sylvanas Windrunner
+        "TB_BaconShop_HP_008",  // Trade Prince Gallywix
+        "TB_BaconShop_HP_054",  // Millhouse Manastorm
+        "TB_BaconShop_HP_056",  // Fungalmancer Flurgl
+        "TB_BaconShop_HP_066",  // Kael'thas Sunstrider
+        "TB_BaconShop_HP_014",  // Sindragosa
+    ];
     match d.id.as_str() {
-        // Timewarped Skipper: not for heroes whose minions sell or cost differently.
-        "BG34_Giant_072" => ![
-            "TB_BaconShop_HERO_10",
-            "TB_BaconShop_HERO_49",
-            "TB_BaconShop_HERO_27",
-            "TB_BaconShop_HERO_55",
-            "BG26_HERO_101",
-            "TB_BaconShop_HERO_60",
-        ]
-        .contains(&hero),
+        // Timewarped Clan Trainer (37.2.2): banned with Voone/Reno/Zerek/Eternus/Morchie/Sylvanas HP.
+        "BG37_Giant_891" => !has_hp(&CLAN_SKIPPER_BAN_HPS),
+        // Timewarped Skipper: hero bans + 37.2.2 hero-power blacklist.
+        "BG34_Giant_072" => {
+            !has_hp(&CLAN_SKIPPER_BAN_HPS)
+                && ![
+                    "TB_BaconShop_HERO_10",
+                    "TB_BaconShop_HERO_49",
+                    "TB_BaconShop_HERO_27",
+                    "TB_BaconShop_HERO_55",
+                    "BG26_HERO_101",
+                    "TB_BaconShop_HERO_60",
+                ]
+                .contains(&hero)
+        }
+        // Timewarped Future Fighter (37.2.2 Major): banned with 9 listed hero powers.
+        "BG37_Giant_402" => !has_hp(&FUTURE_FIGHTER_BAN_HPS),
+        // Power of Clocksworth ('Double Time'): never offered if player already has Double Time.
+        "BG37_HeroPowerSpell_001" => !has_hp(&["BG34_HERO_002p"]),
         // Timewarped Lei: the hero needs a Buddy.
         "BG34_Giant_602" => c.owner[side]
             .and_then(|p| super::buddies_c::power_buddy(c, p))

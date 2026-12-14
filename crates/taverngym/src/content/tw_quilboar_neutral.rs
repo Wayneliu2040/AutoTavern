@@ -461,8 +461,12 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                         return;
                     }
                     let own = db().normal_of(me.card);
+                    let sr_scout = cid("BG37_Giant_895");
                     let cands = minor_timewarp(c, |d| {
-                        d.kind == crate::cards::CardKind::Minion && d.cid != own
+                        d.kind == crate::cards::CardKind::Minion
+                            && d.cid != own
+                            && d.cid != sr_scout
+                            && !d.is_mission()
                     });
                     let cards =
                         c.g.rng

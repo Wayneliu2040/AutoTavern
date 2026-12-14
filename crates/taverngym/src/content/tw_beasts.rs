@@ -389,7 +389,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                         let k = me
                             .g()
                             .saturating_add(c.minion(me.eid).map_or(0, |m| m.counter));
-                        c.buff(*eid, k.saturating_mul(4), k.saturating_mul(3));
+                        c.buff(*eid, k.saturating_mul(4), k.saturating_mul(4));
                     }
                     Event::SpellCast { side, .. } if *side == me.side => {
                         c.counter_perm(me.side, me.eid, me.g());
@@ -397,10 +397,10 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                     _ => {}
                 }),
                 listens: ev::SUMMONED | ev::SPELL_CAST,
-                // "After you summon a Beast, give it +4/+3. Improves after you cast a spell."
+                // "After you summon a Beast, give it +4/+4. Improves after you cast a spell."
                 shown: Some(|_, sh| {
                     let k = sh.g().saturating_add(sh.counter());
-                    vec![k.saturating_mul(4), k.saturating_mul(3)]
+                    vec![k.saturating_mul(4), k.saturating_mul(4)]
                 }),
                 flags: flag::IMPROVES,
                 ..E

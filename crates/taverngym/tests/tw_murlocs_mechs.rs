@@ -232,9 +232,10 @@ fn painter_improves_on_low_tier_cards() {
         );
         g.apply(0, Action::EndTurn).unwrap();
         let s = stats(&g, 0);
-        assert_eq!(s[0], (6 + 6 * k, 6 + 4 * k));
-        assert_eq!(s[2], (5 + 6 * k, 5 + 4 * k));
-        assert_eq!(s[3], (6, 6));
+        // 37.2.2: Timewarped Painter gives all friendly minions +1/+1 (+2/+2) per step (k=1 -> +2/+2, k=2 -> +4/+4).
+        assert_eq!(s[0], (6 + 2 * k, 6 + 2 * k));
+        assert_eq!(s[2], (5 + 2 * k, 5 + 2 * k));
+        assert_eq!(s[3], (6 + 2 * k, 6 + 2 * k));
     }
 }
 

@@ -36,7 +36,7 @@ fn cast_each_turn(c: &mut Ctx, me: Me, card: &str) {
 /// Discover a card of Chronum cost `cost` from the Minor (Tier 3) / Major (Tier 5) Timewarp,
 /// among the cards a visit would offer this player (`timewarp::discover_cards`, as Timeworn
 /// Candelabra).
-fn discover_timewarp(c: &mut Ctx, me: Me, tier: u8, cost: i32, minions_only: bool) {
+pub(super) fn discover_timewarp(c: &mut Ctx, me: Me, tier: u8, cost: i32, minions_only: bool) {
     let cands = super::timewarp::discover_cards(c, me.side, tier == 5, cost, 3, minions_only);
     let options = cands
         .into_iter()
@@ -398,5 +398,62 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
+        // ------------------------------------------------------------------ 37.2.2 Timewarp spells (Phase 1D-1)
+        // Timewarped Piggy Bank (BG37_Giant_880): Gain 2 Gold. (Improves each turn!)
+        (
+            "BG37_Giant_880",
+            Script {
+                spell: Some(|c, me, _| c.gain_gold(me.side, 2i32.saturating_add(me.data))),
+                shown: Some(|_, sh| vec![2i32.saturating_add(sh.data)]),
+                ..E
+            },
+        ),
+        // Timewarped Telescope (BG37_Giant_882): Discover a minion of your most common type with
+        // a Dark Gift.
+        (
+            "BG37_Giant_882",
+            sp(|c, me, _| {
+                let r = c.most_common_race(me.side).unwrap_or(Races::NONE);
+                super::heroes_special::discover_with_gift_race(c, me.side, me.card, r);
+            }),
+        ),
+        // Timewarped Fuel (BG37_Giant_885): Discover two Tier 6 minions with Dark Gifts.
+        (
+            "BG37_Giant_885",
+            sp(|c, me, _| {
+                for _ in 0..2 {
+                    super::heroes_special::discover_with_gift(c, me.side, me.card, 6, 6);
+                }
+            }),
+        ),
+        // Timewarped Rite of Atrocity (BG37_Giant_886): Choose a minion to get a plain copy of.
+        // Then choose a Dark Gift to give it.
+        (
+            "BG37_Giant_886",
+            tsp(ANY, |c, me, t| {
+                let Some(card) = c.find_any(t).map(|m| m.card) else {
+                    return;
+                };
+                super::heroes_special::discover_gift_for_copy(c, me.side, me.card, card);
+            }),
+        ),
+        // Timewarped Wisdomball (BG37_Giant_887): Your Refreshes this turn will occasionally be
+        // helpful (`content::helpful::take_source`).
+        (
+            "BG37_Giant_887",
+            sp(|c, me, _| {
+                c.add_turn_data(me.side, me.card, 1);
+            }),
+        ),
+        // Timewarped Story (BG37_Giant_889): Give a minion every Bonus Keyword.
+        (
+            "BG37_Giant_889",
+            tsp(ANY, |c, _, t| {
+                let all = Kw::BONUS.iter().fold(Kw::NONE, |a, k| Kw(a.0 | k.0));
+                c.give_kw(t, all);
+            }),
+        ),
+        // Coin Pouch (BG37_Giant_910t2, Timewarped Holmes reward): Gain 3 Gold.
+        ("BG37_Giant_910t2", sp(|c, me, _| c.gain_gold(me.side, 3))),
     ]
 }

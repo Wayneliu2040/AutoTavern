@@ -2782,6 +2782,7 @@ pub fn discard_effects(ctx: &mut Ctx, side: Side, h: HandCard) {
     ctx.emit(Event::Discarded { side, card });
     if let Item::Minion(m) = &h.item {
         crate::content::writhing_tentacles(ctx, side, m);
+        crate::content::tw_tumor_on_discard(ctx, side, m);
     }
 }
 
