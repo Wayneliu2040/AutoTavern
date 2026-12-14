@@ -134,6 +134,10 @@ pub struct Minion {
     /// 37.2 Whether this minion's one-time Mission has already completed.
     #[serde(default)]
     pub mission_done: bool,
+    /// Whether this minion instance has entered a board via `Ctx::summon` (used for
+    /// "each other Ancestral Automaton you've summoned this game").
+    #[serde(default)]
+    pub summoned_once: bool,
     /// Stat change history for debugging / the UI (empty unless logging).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<StatMod>,
@@ -194,6 +198,7 @@ impl Minion {
             mission_progress: 0,
             mission_goal: d.mission_goal,
             mission_done: false,
+            summoned_once: false,
             mods: Vec::new(),
         }
     }
@@ -499,6 +504,9 @@ pub struct ShopSlot {
     /// Buy price override for this card (Chillmere Mosaic: "They cost (1)").
     #[serde(default)]
     pub price: Option<i32>,
+    /// Per-slot cost modifier (negative = discount; Hostile Haggler, Crooked Banker).
+    #[serde(default)]
+    pub cost_mod: i32,
     /// Kept from last turn by a Freeze: not a new card of the turn-start refill (effects
     /// that act on the cards a Refresh brought in skip it).
     #[serde(default)]
@@ -517,6 +525,7 @@ impl ShopSlot {
             item,
             frozen: false,
             price: None,
+            cost_mod: 0,
             kept: false,
             filled: false,
         }
@@ -583,6 +592,12 @@ pub struct PlayerStats {
     /// Magnetizations this game, from hand or by effects (Dr. Boom's Monster).
     #[serde(default)]
     pub magnetized: i32,
+    /// Ancestral Automatons summoned this game (BG_TTN_401).
+    #[serde(default)]
+    pub automatons_summoned: i32,
+    /// Remaining "next Battlecry minion you buy costs (1) less" charges (Future Fighter).
+    #[serde(default)]
+    pub battlecry_discount_charges: i32,
     /// "Your Elementals give an extra +N/+N this game" (Timewarped Swirler).
     #[serde(default)]
     pub elem_give_atk: i32,

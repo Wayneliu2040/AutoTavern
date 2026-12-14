@@ -922,12 +922,18 @@ impl<'g> Ctx<'g> {
         };
         // Entering the board is no stat gain: a Mishmash starts watching here, and an
         // Amalgam is noted with the stats it comes with (also when it was here before).
+        let card_normal = db().normal_of(m.card);
         let watched = {
             let (_, mishmash, amalgam) = stat_watcher_ids();
-            let n = db().normal_of(m.card);
-            n == mishmash || n == amalgam
+            card_normal == mishmash || card_normal == amalgam
         };
+        m.summoned_once = true;
         self.boards[side].insert(pos, m);
+        if card_normal == crate::cardid!("BG_TTN_401") {
+            self.bump_player_stat(side, |st| {
+                st.automatons_summoned = st.automatons_summoned.saturating_add(1);
+            });
+        }
         crate::content::check_total_attack(self, side);
         if watched {
             if let Some(Some(seen)) = self.mishmash_seen(side) {
@@ -5220,6 +5226,16 @@ fn bonus_of(
         // Dr. Boom's Monster: +2/+2 (+4/+4) for each time you've Magnetized this game.
         atk += 2 * g * (st.magnetized as i64);
         hp += 2 * g * (st.magnetized as i64);
+    } else if normal == crate::cardid!("BG_TTN_401") {
+        // Ancestral Automaton (37.2.2): +4/+2 (+8/+4) for each other Automaton summoned this game.
+        let other = if m.summoned_once {
+            st.automatons_summoned.saturating_sub(1)
+        } else {
+            st.automatons_summoned
+        }
+        .max(0) as i64;
+        atk += 4 * g * other;
+        hp += 2 * g * other;
     }
     // Volumizers: the minion itself and, with `volumizer_attached_grow`, every Volumizer
     // magnetized to it (otherwise `magnetize_onto` adds the bonus of that moment for good).

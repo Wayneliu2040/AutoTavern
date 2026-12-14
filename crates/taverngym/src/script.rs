@@ -128,6 +128,7 @@ pub enum Hook {
     Battlecry,
     Rally,
     Deathrattle,
+    EndOfTurn,
 }
 
 impl Hook {
@@ -137,6 +138,7 @@ impl Hook {
             Hook::Battlecry => s.battlecry.is_some() && !s.choose_one,
             Hook::Rally => s.rally.is_some(),
             Hook::Deathrattle => s.deathrattle.is_some(),
+            Hook::EndOfTurn => s.end_of_turn.is_some(),
         }
     }
 }

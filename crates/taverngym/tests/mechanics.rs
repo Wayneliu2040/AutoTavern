@@ -94,12 +94,14 @@ fn buy_sell_gold() {
         .iter()
         .position(|s| matches!(s.item, Item::Minion(_)))
         .unwrap();
+    let price = g.slot_price(0, slot).unwrap().0;
+    let gold_before = g.players[0].gold;
     g.apply(0, Action::Buy(slot)).unwrap();
-    assert_eq!(g.players[0].gold, 0);
+    assert_eq!(g.players[0].gold, gold_before - price);
     g.apply(0, Action::Play { hand: 0, pos: 0 }).unwrap();
     assert_eq!(g.players[0].board.len(), 1);
     g.apply(0, Action::Sell(0)).unwrap();
-    assert_eq!(g.players[0].gold, 1);
+    assert_eq!(g.players[0].gold, gold_before - price + 1);
     assert!(g.players[0].board.is_empty());
 }
 
@@ -2228,8 +2230,8 @@ fn greedy_conniver_and_hooktusk_discover() {
     assert!(options.iter().all(|o| db().get(o.card()).pools.tier7));
     let before = stats(&g, 0)[1];
     g.apply(0, Action::Choose(0)).unwrap();
-    // Hooktusk: other Pirates +1/+1 x (1 + Golden played = 0).
-    assert_eq!(stats(&g, 0)[1], (before.0 + 1, before.1 + 1));
+    // Hooktusk (37.2.2): other Pirates +2/+2 x (1 + Golden played = 0).
+    assert_eq!(stats(&g, 0)[1], (before.0 + 2, before.1 + 2));
 }
 
 #[test]
@@ -10648,8 +10650,9 @@ fn golden_minions_played_count_for_the_whole_game() {
     )
     .unwrap();
     g.apply(0, Action::Choose(0)).unwrap();
-    assert_eq!(stats(&g, 0)[1], (before.0 + 3, before.1 + 3));
-    assert_eq!(stats(&g, 0)[0], (11, 11), "Hooktusk includes itself");
+    // Hooktusk (37.2.2): other Pirates +2/+2 x (1 + 2 Golden played) = +6/+6, not itself.
+    assert_eq!(stats(&g, 0)[1], (before.0 + 6, before.1 + 6));
+    assert_eq!(stats(&g, 0)[0], (8, 8), "Hooktusk buffs other Pirates only in 37.2.2");
 }
 
 #[test]
@@ -15347,4 +15350,271 @@ fn phase_1c2_demon_scripts_resilient_missions_and_reworks() {
     let m_high = g.players[0].shop[1].item.as_minion().unwrap();
     assert_eq!((m_low.atk, m_low.hp), (2 + 5, 4 + 5));
     assert_eq!((m_high.atk, m_high.hp), (6, 5));
+}
+
+#[test]
+fn phase_1c3_mech_scripts_magnetic_automaton_and_mission() {
+    // 1. Ancestral Automaton (BG_TTN_401 37.2.2: +4/+2 for each other Automaton summoned).
+    let mut g = game(9801);
+    g.cfg.triple_copies = 99;
+    give(&mut g, 0, "BG_TTN_401");
+    give(&mut g, 0, "BG_TTN_401");
+    give(&mut g, 0, "BG_TTN_401");
+    // Before any summon, hand copy is base 3/4.
+    let h0 = g.players[0].hand[0].item.as_minion().unwrap();
+    assert_eq!((h0.atk, h0.hp), (3, 4));
+    // Play 1st Automaton: it stays 3/4 (0 others), hand copies jump to 7/6 (1 other).
+    g.apply(0, Action::Play { hand: 0, pos: 0 }).unwrap();
+    assert_eq!(g.players[0].stats.automatons_summoned, 1);
+    assert_eq!(stats(&g, 0)[0], (3, 4));
+    let h1 = g.players[0].hand[0].item.as_minion().unwrap();
+    assert_eq!((h1.atk, h1.hp), (7, 6));
+    // Play 2nd Automaton: both on board are 7/6 (1 other), 3rd in hand is 11/8 (2 others).
+    g.apply(0, Action::Play { hand: 0, pos: 1 }).unwrap();
+    assert_eq!(g.players[0].stats.automatons_summoned, 2);
+    assert_eq!(stats(&g, 0)[0], (7, 6));
+    assert_eq!(stats(&g, 0)[1], (7, 6));
+    let h2 = g.players[0].hand[0].item.as_minion().unwrap();
+    assert_eq!((h2.atk, h2.hp), (11, 8));
+
+    // 2. Prototype Builder (BG37_018) summons Ancestral Automaton with its Bonus Keywords.
+    let mut g = game(9802);
+    set_board(&mut g, 0, &["BG37_018"]);
+    g.players[0].board[0].give(Kw::DIVINE_SHIELD);
+    g.players[0].board[0].give(Kw::TAUNT);
+    set_board(&mut g, 1, &["BG36_345"]);
+    let b0 = g.players[0].board.clone();
+    let b1 = g.players[1].board.clone();
+    let mut c = taverngym::engine::Ctx::new(&mut g, [b0, b1], [Some(0), Some(1)], true);
+    c.run_board_hook(0, |s| s.start_of_combat, 1, "start of combat");
+    assert_eq!(c.boards[0].len(), 2);
+    assert_eq!(db().normal_of(c.boards[0][1].card), cid("BG_TTN_401"));
+    assert!(c.boards[0][1].has(Kw::DIVINE_SHIELD));
+    assert!(c.boards[0][1].has(Kw::TAUNT));
+
+    // 3. Bot Launcher (BG37_180) Mission + Hammer Hero (BG37_019) + Light Generator (BG37_178)
+    //    + Defense Mechanism (BG37_182) + Rescue Bot (BG36_854 Battlecry).
+    let mut g = (9803u64..)
+        .map(game)
+        .find(|g| g.lobby_races.intersects(taverngym::types::Races::MECH))
+        .unwrap();
+    g.players[0].tier = 5;
+    set_board(&mut g, 0, &["BG37_180", "BG37_019", "BG37_178", "BG37_182"]);
+    // Magnetize Annoy-o-Module (BG_BOT_911) onto Hammer Hero -> Hammer Hero improves to +2/+2.
+    give(&mut g, 0, "BG_BOT_911");
+    g.apply(0, Action::Magnetize { hand: 0, board: 1 }).unwrap();
+    assert_eq!(g.players[0].board[1].counter, 1);
+    // Simulate 5 friendly Divine Shield losses -> Bot Launcher completes Mission (2 Magnetic Mechs),
+    // Light Generator adds 5 * 2 = 10 spell_atk.
+    g.with_recruit(0, |c| {
+        let eid = c.boards[0][0].eid;
+        for _ in 0..5 {
+            c.emit(taverngym::event::Event::ShieldLost { side: 0, eid });
+        }
+    });
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].stats.spell_atk, 10);
+    assert_eq!(g.players[0].hand.len(), 2);
+    assert!(g.players[0].hand.iter().all(|h| {
+        let d = db().get(h.item.card());
+        d.races.intersects(taverngym::types::Races::MECH) && d.kw.has(Kw::MAGNETIC)
+    }));
+
+    // 4. Surging Sanctifier (BG37_173) casts Sanctify when targeted by a spell; Rescue Bot
+    //    (BG36_854) Battlecry gives a Repair Job; Clunker Junker (BG29_503) discovers & magnetizes.
+    let mut g = (9804u64..)
+        .map(game)
+        .find(|g| g.lobby_races.intersects(taverngym::types::Races::MECH))
+        .unwrap();
+    g.players[0].tier = 5;
+    set_board(&mut g, 0, &["BG37_173"]);
+    let before = stats(&g, 0)[0];
+    give(&mut g, 0, "BG28_897"); // Banana (+2/+2) -> triggers Sanctify (DS minions +4/+2)
+    cast_on(&mut g, 0, 0);
+    assert_eq!(stats(&g, 0)[0], (before.0 + 2 + 4, before.1 + 2 + 2));
+
+    give(&mut g, 0, "BG36_854"); // Rescue Bot: Battlecry gives Repair Job (BG36_624)
+    play_last(&mut g, 0);
+    assert!(g.players[0].hand.iter().any(|h| h.item.card() == cid("BG36_624")));
+
+    let mag_before = g.players[0].stats.magnetized;
+    give(&mut g, 0, "BG29_503"); // Clunker Junker
+    play_last(&mut g, 0);
+    if matches!(g.players[0].pending.last(), Some(Pending::Target { .. })) {
+        g.apply(0, Action::Choose(0)).unwrap();
+    }
+    assert!(matches!(g.players[0].pending.last(), Some(Pending::Discover { .. })));
+    g.apply(0, Action::Choose(0)).unwrap();
+    assert_eq!(g.players[0].stats.magnetized, mag_before + 1);
+}
+
+#[test]
+fn phase_1c3_pirate_scripts_discounts_bounties_and_mission() {
+    // 1. Cut-rate Crewman (BG37_238 costs 2) + Crooked Banker (BG37_231 Activate -1)
+    //    + Freedom Fighter (BG37_033 +5/+5 when buying <=2 cost) + Peggy (BG25_032 +2/+2).
+    let mut g = game(9811);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG37_231", "BG37_033", "BG25_032"]);
+    g.players[0].shop.clear();
+    let crewman = minion(&mut g, 0, "BG37_238");
+    let guard = minion(&mut g, 0, "BG36_345");
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        crewman.eid,
+        taverngym::state::Item::Minion(crewman),
+    ));
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        guard.eid,
+        taverngym::state::Item::Minion(guard),
+    ));
+    assert_eq!(g.slot_price(0, 0).unwrap().0, 2, "Cut-rate Crewman costs 2");
+    assert_eq!(g.slot_price(0, 1).unwrap().0, 3);
+    // Activate Crooked Banker (1 Gold): shop cards drop by (1) -> Crewman 1, Guard 2.
+    g.apply(0, Action::Activate(0)).unwrap();
+    assert_eq!(g.slot_price(0, 0).unwrap().0, 1);
+    assert_eq!(g.slot_price(0, 1).unwrap().0, 2);
+    // Buy Guard for 2 Gold -> triggers Freedom Fighter (+5/+5 to all Pirates) & Peggy (+2/+2 to another Pirate).
+    let ff_before = stats(&g, 0)[1];
+    g.apply(0, Action::Buy(1)).unwrap();
+    assert!(stats(&g, 0)[1].0 >= ff_before.0 + 5);
+    assert!(stats(&g, 0)[1].1 >= ff_before.1 + 5);
+
+    // Hostile Haggler (BG37_031): start of turn reduces cost of 2 random shop cards by (1).
+    let mut g = game(9815);
+    set_board(&mut g, 0, &["BG37_031"]);
+    g.players[0].shop.clear();
+    let m1 = minion(&mut g, 0, "BG36_345");
+    let m2 = minion(&mut g, 0, "BG36_345");
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        m1.eid,
+        taverngym::state::Item::Minion(m1),
+    ));
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        m2.eid,
+        taverngym::state::Item::Minion(m2),
+    ));
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.start_of_turn, 1, "start of turn"));
+    assert_eq!(g.slot_price(0, 0).unwrap().0, 2);
+    assert_eq!(g.slot_price(0, 1).unwrap().0, 2);
+
+    // 2. Ruthless Pursuer (BG37_232): Sell refreshes Tavern + adds 2 extra Bounties costing (1).
+    let mut g = game(9812);
+    set_board(&mut g, 0, &["BG37_232"]);
+    g.apply(0, Action::Sell(0)).unwrap();
+    let cheap_bounties: Vec<usize> = g.players[0]
+        .shop
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| {
+            taverngym::content::is_bounty(s.item.card()) && g.slot_price(0, *i).unwrap().0 == 1
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert!(cheap_bounties.len() >= 2, "2 extra 1-cost Bounties added");
+
+    // 3. Ambitious Cannoneer (BG37_314) Mission: EoT with >=6 Attack -> +1 max Gold (once).
+    let mut g = game(9813);
+    set_board(&mut g, 0, &["BG37_314"]); // 1/7
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert!(!g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].max_gold_bonus, 0);
+    g.players[0].board[0].add_stats(5, 0); // now 6/7
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].max_gold_bonus, 1);
+    // Second EoT does NOT repeat completed Mission.
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert_eq!(g.players[0].max_gold_bonus, 1);
+
+    // 4. Wizened Captain (BG33_826 +3/+2 on Tavern spell) + Surfing Sylvar (BG32_235 +2 Attack).
+    let mut g = game(9814);
+    set_board(&mut g, 0, &["BG33_826", "BG32_235"]);
+    let wiz_before = stats(&g, 0)[0];
+    give(&mut g, 0, "BG28_897"); // Tavern spell Banana
+    cast_on(&mut g, 0, 1);
+    assert_eq!(stats(&g, 0)[0], (wiz_before.0 + 3, wiz_before.1 + 2));
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert_eq!(stats(&g, 0)[0], (wiz_before.0 + 5, wiz_before.1 + 2));
+}
+
+#[test]
+fn phase_1c3_dragon_scripts_activate_eot_and_mission() {
+    // 1. Future Fighter (BG37_009): EoT reduces next Battlecry minion buy cost by (1).
+    let mut g = game(9821);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG37_009"]);
+    g.players[0].shop.clear();
+    let bc = minion(&mut g, 0, "BG31_300"); // Reverber Drake (has Battlecry)
+    let plain = minion(&mut g, 0, "BG36_345"); // Prisonguard (no Battlecry)
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        bc.eid,
+        taverngym::state::Item::Minion(bc),
+    ));
+    g.players[0].shop.push(taverngym::state::ShopSlot::new(
+        plain.eid,
+        taverngym::state::Item::Minion(plain),
+    ));
+    assert_eq!(g.slot_price(0, 0).unwrap().0, 3);
+    g.with_recruit(0, |c| c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn"));
+    assert_eq!(g.players[0].stats.battlecry_discount_charges, 1);
+    assert_eq!(g.slot_price(0, 0).unwrap().0, 2, "Battlecry minion discounted by 1");
+    assert_eq!(g.slot_price(0, 1).unwrap().0, 3, "non-Battlecry minion unchanged");
+    g.apply(0, Action::Buy(0)).unwrap();
+    assert_eq!(g.players[0].stats.battlecry_discount_charges, 0);
+
+    // 2. Efficient Engineer (BG31_301) Activate (1) triggers Emerald Proto-Whelp & Nether Drake.
+    let mut g = game(9822);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG31_301", "BG28_590", "BG24_003"]);
+    g.apply(0, Action::Activate(0)).unwrap();
+    // Choose Nether Drake (index 1 among targets [Emerald Proto-Whelp, Nether Drake]).
+    assert!(matches!(g.players[0].pending.last(), Some(Pending::Target { .. })));
+    g.apply(0, Action::Choose(1)).unwrap();
+    assert_eq!(g.players[0].board[2].counter, 1, "Nether Drake improved");
+    assert_eq!(stats(&g, 0)[1], (2, 4), "Emerald Proto-Whelp got +2/+1 from Nether Drake");
+
+    // 3. Scaled Sovereign (BG37_011): Activate (2) casts Dragonstorm; playing a Dragon refreshes it.
+    let mut g = game(9823);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG37_011"]);
+    g.apply(0, Action::Activate(0)).unwrap();
+    assert_eq!(g.players[0].board[0].activations, 1);
+    assert_eq!(g.players[0].gold, 8);
+    // Play a Dragon -> refreshes Scaled Sovereign activation back to 0!
+    give(&mut g, 0, "BG28_590");
+    play_last(&mut g, 0);
+    assert_eq!(g.players[0].board[0].activations, 0);
+    g.apply(0, Action::Activate(0)).unwrap();
+    assert_eq!(g.players[0].gold, 6);
+
+    // 4. Scarlet Survivor (BG35_814 37.2.2 Mission): reaching 6 Attack in combat grants permanent DS.
+    let mut g = game(9824);
+    set_board(&mut g, 0, &["BG35_814"]); // 3/3
+    set_board(&mut g, 1, &["BG36_345"]);
+    {
+        let b0 = g.players[0].board.clone();
+        let b1 = g.players[1].board.clone();
+        let mut c = taverngym::engine::Ctx::new(&mut g, [b0, b1], [Some(0), Some(1)], true);
+        let eid = c.boards[0][0].eid;
+        c.buff(eid, 3, 0);
+        assert!(c.boards[0][0].has(Kw::DIVINE_SHIELD));
+        assert!(c.boards[0][0].mission_done);
+    }
+    assert!(g.players[0].board[0].has(Kw::DIVINE_SHIELD), "permanent DS kept on warband");
+    assert!(g.players[0].board[0].mission_done);
+
+    // 5. Fire-forged Evoker (BG32_822) + Kalecgos (BGS_041 37.2.2: +3/+3).
+    let mut g = game(9825);
+    set_board(&mut g, 0, &["BG32_822", "BGS_041"]);
+    let ff_before = stats(&g, 0)[0];
+    // Cast a Tavern spell -> Evoker counter improves from 0 to 1 (+2/+2 -> +4/+4).
+    give(&mut g, 0, "BG28_897");
+    cast_on(&mut g, 0, 1);
+    assert_eq!(g.players[0].board[0].counter, 1);
+    // Play Reverber Drake (Battlecry targeting Evoker) -> Kalecgos gives Dragons +3/+3.
+    give(&mut g, 0, "BG31_300");
+    play_last(&mut g, 0);
+    if matches!(g.players[0].pending.last(), Some(Pending::Target { .. })) {
+        g.apply(0, Action::Choose(0)).unwrap();
+    }
+    assert_eq!(stats(&g, 0)[0], (ff_before.0 + 3, ff_before.1 + 3));
 }

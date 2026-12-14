@@ -59,10 +59,11 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Rescue Bot: Deathrattle: get 1 (2) Repair Jobs.
+        // Rescue Bot (37.2.2): Taunt. Battlecry and Deathrattle: Get 1 (2) Repair Job(s).
         (
             "BG36_854",
             Script {
+                battlecry: Some(|c, me, _| give_n(c, me.side, "BG36_624", me.g() as usize)),
                 deathrattle: Some(|c, me| give_n(c, me.side, "BG36_624", me.g() as usize)),
                 ..E
             },
@@ -214,5 +215,265 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
         ),
         // Falling Sky Golem: +4/+2 (+8/+4) per Deathrattle triggered (`apply_bonuses`).
         ("BG35_342", E),
+        // ------------------------------------------------------------------ 37.2.2 Mechs (Phase 1C-3)
+        // Annoy-o-Module: Magnetic, Divine Shield, Taunt.
+        ("BG_BOT_911", E),
+        // Ancestral Automaton (37.2.2): +4/+2 (+8/+4) for each other Automaton summoned this game
+        // (`Ctx::summon` & `bonus_of`).
+        ("BG_TTN_401", E),
+        // Auto Assembler: Magnetic. Deathrattle: Summon a (Golden) Ancestral Automaton.
+        (
+            "BG32_172",
+            Script {
+                deathrattle: Some(|c, me| {
+                    let card = if me.golden {
+                        db().golden_of(cid("BG_TTN_401"))
+                    } else {
+                        cid("BG_TTN_401")
+                    };
+                    let m = c.new_minion(me.side, card);
+                    c.summon(me.side, me.pos, m);
+                }),
+                ..E
+            },
+        ),
+        // Deflect-o-Bot: Divine Shield. Whenever you summon a Mech during combat, gain +2 (+4)
+        // Attack and Divine Shield.
+        (
+            "BGS_071",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Summoned { side, eid } = e
+                        && c.combat
+                        && *side == me.side
+                        && *eid != me.eid
+                        && c.minion(*eid).is_some_and(|m| m.is(Races::MECH))
+                    {
+                        c.buff(me.eid, 2 * me.g(), 0);
+                        c.give_kw(me.eid, Kw::DIVINE_SHIELD);
+                    }
+                }),
+                listens: ev::SUMMONED,
+                ..E
+            },
+        ),
+        // Clunker Junker: Battlecry: Choose a friendly Mech. Discover 1 (2) Mech(s) to Magnetize
+        // to it.
+        (
+            "BG29_503",
+            Script {
+                battlecry: Some(|c, me, t| {
+                    if t == 0 {
+                        return;
+                    }
+                    let tier = c.tier(me.side);
+                    for _ in 0..me.g() {
+                        offer_targeted_transform(c, me.side, me.card, t, 3, |d| {
+                            d.races.intersects(Races::MECH)
+                                && d.kw.has(Kw::MAGNETIC)
+                                && d.tier <= tier
+                        });
+                    }
+                }),
+                battlecry_target: TargetSpec::FriendlyRace(Races::MECH),
+                discover_pick: Some(|c, side, src, item| {
+                    let host = take_transform_target(c, side, src);
+                    if let Some(h) = host
+                        && c.on_board(h)
+                        && let Item::Minion(m) = item
+                    {
+                        crate::recruit::magnetize_onto(c, side, h, m);
+                        return None;
+                    }
+                    if let Item::Minion(m) = &item
+                        && !c.combat
+                    {
+                        c.g.pool.return_minion(m);
+                    }
+                    None
+                }),
+                ..E
+            },
+        ),
+        // Divine Sparkbot: Taunt, Divine Shield. Deathrattle: Get 1 (2) Sanctify(s).
+        (
+            "BG33_809",
+            Script {
+                deathrattle: Some(|c, me| give_n(c, me.side, "BG33_817", me.g() as usize)),
+                ..E
+            },
+        ),
+        // Scrap Scraper: Deathrattle: Get 1 (2) random Magnetic Mech(s).
+        (
+            "BG26_148",
+            Script {
+                deathrattle: Some(|c, me| {
+                    let tier = c.tier(me.side);
+                    for _ in 0..me.g() {
+                        if let Some(card) = c.random_minion(|d| {
+                            d.races.intersects(Races::MECH)
+                                && d.kw.has(Kw::MAGNETIC)
+                                && d.tier <= tier
+                        }) {
+                            c.give_card(me.side, card);
+                        }
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Junk Jouster: After you Magnetize a minion, give your minions +5/+5 (+10/+10).
+        (
+            "BG34_175",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::Magnetized { side, .. } if *side == me.side) {
+                        let v = 5 * me.g();
+                        for t in c.friendly(me.side) {
+                            c.buff(t, v, v);
+                        }
+                    }
+                }),
+                listens: ev::MAGNETIZED,
+                ..E
+            },
+        ),
+        // Bot Launcher (BG37_180): Divine Shield. Mission: Once 5 friendly minions lose Divine
+        // Shield, get two (four) random Magnetic Mechs. (5 left!)
+        (
+            "BG37_180",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::ShieldLost { side, .. } if *side == me.side)
+                        && c.advance_mission(me.side, me.eid, 1)
+                    {
+                        let tier = c.tier(me.side);
+                        for _ in 0..(2 * me.g()) {
+                            if let Some(card) = c.random_minion(|d| {
+                                d.races.intersects(Races::MECH)
+                                    && d.kw.has(Kw::MAGNETIC)
+                                    && d.tier <= tier
+                            }) {
+                                c.give_card(me.side, card);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::SHIELD_LOST,
+                shown: Some(|_, sh| {
+                    let left = (5 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![5, left]
+                }),
+                ..E
+            },
+        ),
+        // Prototype Builder (BG37_018): Once you have space each combat, summon a (Golden)
+        // Ancestral Automaton. Give it this minion's Bonus Keywords.
+        (
+            "BG37_018",
+            Script {
+                start_of_combat: Some(|c, me| {
+                    let src_kw = c.minion(me.eid).map_or(Kw::NONE, |m| m.kw);
+                    let card = if me.golden {
+                        db().golden_of(cid("BG_TTN_401"))
+                    } else {
+                        cid("BG_TTN_401")
+                    };
+                    let mut m = c.new_minion(me.side, card);
+                    for k in Kw::BONUS {
+                        if src_kw.has(k) {
+                            m.give(k);
+                        }
+                    }
+                    c.when_space(me.side, crate::engine::SpaceReq::Minion(m));
+                }),
+                ..E
+            },
+        ),
+        // Hammer Hero (BG37_019): After a friendly minion loses Divine Shield, give your minions
+        // +1/+1 (+2/+2). After you Magnetize, improve this.
+        (
+            "BG37_019",
+            Script {
+                on_event: Some(|c, me, e| match e {
+                    Event::ShieldLost { side, .. } if *side == me.side => {
+                        let k = me
+                            .g()
+                            .saturating_add(c.minion(me.eid).map_or(0, |m| m.counter));
+                        for t in c.friendly(me.side) {
+                            c.buff(t, k, k);
+                        }
+                    }
+                    Event::Magnetized { side, .. } if *side == me.side => {
+                        c.counter_perm(me.side, me.eid, me.g());
+                    }
+                    _ => {}
+                }),
+                listens: ev::SHIELD_LOST | ev::MAGNETIZED,
+                flags: flag::IMPROVES,
+                shown: Some(|_, sh| {
+                    let k = sh.g().saturating_add(sh.counter());
+                    vec![k, k]
+                }),
+                ..E
+            },
+        ),
+        // Defense Mechanism (BG37_182): Taunt. Whenever this is attacked, give 1 (2) different
+        // friendly minion(s) Divine Shield.
+        (
+            "BG37_182",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Attacks { defender, .. } = e
+                        && *defender == me.eid
+                    {
+                        let mut cands = c.friendly_where(me.side, |m| {
+                            m.eid != me.eid && !m.has(Kw::DIVINE_SHIELD)
+                        });
+                        c.g.rng.shuffle(&mut cands);
+                        for t in cands.into_iter().take(me.g() as usize) {
+                            c.give_kw(t, Kw::DIVINE_SHIELD);
+                        }
+                    }
+                }),
+                listens: ev::ATTACKS,
+                ..E
+            },
+        ),
+        // Surging Sanctifier (BG37_173): Divine Shield. After you cast a spell on this, cast
+        // Sanctify (twice).
+        (
+            "BG37_173",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::SpellCast { side, target, .. } = e
+                        && *side == me.side
+                        && *target == me.eid
+                    {
+                        for _ in 0..me.g() {
+                            c.you_cast(me.side, cid("BG33_817"), 0, 0, 0);
+                        }
+                    }
+                }),
+                listens: ev::SPELL_CAST,
+                ..E
+            },
+        ),
+        // Light Generator (BG37_178): After a friendly minion loses Divine Shield, your Tavern
+        // spells give an extra +2 (+4) Attack this game.
+        (
+            "BG37_178",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::ShieldLost { side, .. } if *side == me.side)
+                        && let Some(p) = c.player(me.side)
+                    {
+                        p.stats.spell_atk = p.stats.spell_atk.saturating_add(2 * me.g());
+                    }
+                }),
+                listens: ev::SHIELD_LOST,
+                ..E
+            },
+        ),
     ]
 }

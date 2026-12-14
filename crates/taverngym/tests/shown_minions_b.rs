@@ -255,12 +255,9 @@ fn gold_counters_show_the_gold_left() {
         None,
         "countdown matches the printed text"
     );
-    // Phase 1A: BG33_823 (Rogers) text updated to 10 Gold in 37.2.2; script updated in Phase 1C.
+    // 37.2.2: BG33_823 (Rogers) counts 10 Gold.
     assert_eq!(board_text(&mut g, 1), None, "as printed");
-    assert_eq!(
-        board_text(&mut g, 2).as_deref(),
-        Some("After you spend 9 Gold, get a random Bounty. (9 Gold left!)")
-    );
+    assert_eq!(board_text(&mut g, 2), None, "as printed (10 Gold left!)");
     spend(&mut g, 4);
     assert_eq!(
         board_text(&mut g, 0).as_deref(),
@@ -275,7 +272,7 @@ fn gold_counters_show_the_gold_left() {
     );
     assert_eq!(
         board_text(&mut g, 2).as_deref(),
-        Some("After you spend 9 Gold, get a random Bounty. (5 Gold left!)")
+        Some("After you spend 10 Gold, get a random Bounty. (6 Gold left!)")
     );
     // 7 Gold spent: both five-Gold thresholds have fired once, with remainder 2.
     spend(&mut g, 3);
@@ -292,7 +289,7 @@ fn gold_counters_show_the_gold_left() {
     );
     assert_eq!(
         board_text(&mut g, 2).as_deref(),
-        Some("After you spend 9 Gold, get a random Bounty. (2 Gold left!)")
+        Some("After you spend 10 Gold, get a random Bounty. (3 Gold left!)")
     );
     // The normal Escapee prints "1 turn sooner".
     set_board(&mut g, 0, &[ESCAPEE]);
@@ -361,9 +358,8 @@ fn balladist_shows_the_gold_spent_this_turn() {
 fn hooktusk_shows_the_golden_minions_played() {
     let mut g = game(10);
     set_board(&mut g, 0, &[HOOKTUSK, "BG36_344_G"]);
-    // Phase 1A: BG36_344 (Hooktusk) text updated to +2/+2 ("your other Pirates") in 37.2.2;
-    // script updated in Phase 1C.
-    assert!(board_text(&mut g, 0).is_some());
+    // 37.2.2: BG36_344 (Hooktusk) gives +2/+2 (+4/+4) to other Pirates, improved by Golden played.
+    assert_eq!(board_text(&mut g, 0), None, "as printed");
     for _ in 0..2 {
         give(&mut g, 0, "BG29_864_Gt"); // a Golden minion
         play_last(&mut g, 0);
@@ -372,14 +368,14 @@ fn hooktusk_shows_the_golden_minions_played() {
     assert_eq!(
         board_text(&mut g, 0).as_deref(),
         Some(
-            "After you Discover a card, give your other Pirates +3/+3. (Improved by Golden \
+            "After you Discover a card, give your other Pirates +6/+6. (Improved by Golden \
              minions you played this game!)"
         )
     );
     assert_eq!(
         board_text(&mut g, 1).as_deref(),
         Some(
-            "After you Discover a card, give your other Pirates +6/+6. (Improved by Golden \
+            "After you Discover a card, give your other Pirates +12/+12. (Improved by Golden \
              minions you played this game!)"
         )
     );

@@ -906,7 +906,7 @@ fn surfing_sylvar(c: &mut Ctx, me: Me) {
     let goldens = c.boards[me.side].iter().filter(|m| m.golden).count() as i32;
     for _ in 0..(1 + goldens) {
         for n in c.neighbors(me.eid) {
-            c.buff(n, me.g(), 0);
+            c.buff(n, 2 * me.g(), 0);
         }
     }
 }
@@ -1111,7 +1111,7 @@ fn kalecgos(c: &mut Ctx, me: Me, e: &Event) {
         return;
     }
     for x in c.friendly_where(me.side, |m| m.is(Races::DRAGON)) {
-        c.buff(x, 2 * me.g(), 2 * me.g());
+        c.buff(x, 3 * me.g(), 3 * me.g());
     }
 }
 

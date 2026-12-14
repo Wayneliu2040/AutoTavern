@@ -688,24 +688,24 @@ fn utility_drone_buffs_per_magnetization_at_the_end_of_the_turn() {
 // ---------------------------------------------------------------------------- 11. Pirates
 
 #[test]
-fn sky_admiral_rogers_gives_a_bounty_for_nine_gold_spent() {
-    // "After you spend 9 Gold, get a random Bounty. (9 Gold left!)" Golden: "... get two
+fn sky_admiral_rogers_gives_a_bounty_for_ten_gold_spent() {
+    // 37.2.2: "After you spend 10 Gold, get a random Bounty. (10 Gold left!)" Golden: "... get two
     // random Bounties."
     for (rogers, n) in [("BG33_823", 1), ("BG33_823_G", 2)] {
         let mut g = game(36_601);
-        g.players[0].gold = 9;
+        g.players[0].gold = 10;
         set_board(&mut g, 0, &[rogers]);
         shop(&mut g, &[GUARD, GUARD, GUARD]);
-        for spent in [3, 6] {
+        for spent in [3, 6, 9] {
             g.apply(0, Action::Buy(0)).unwrap();
-            assert_eq!(g.players[0].gold, 9 - spent, "{rogers}");
+            assert_eq!(g.players[0].gold, 10 - spent, "{rogers}");
             assert_eq!(bounties_in_hand(&g), 0, "{rogers}: {spent} Gold spent");
         }
-        g.apply(0, Action::Buy(0)).unwrap();
+        g.apply(0, Action::Refresh).unwrap();
         assert_eq!(g.players[0].gold, 0, "{rogers}");
         assert_eq!(bounties_in_hand(&g), n, "{rogers}");
         assert_eq!(g.players[0].hand.len(), 3 + n, "{rogers}");
-        assert_eq!(g.players[0].board[0].counter, 0, "{rogers}: 9 left again");
+        assert_eq!(g.players[0].board[0].counter, 0, "{rogers}: 10 left again");
     }
 }
 

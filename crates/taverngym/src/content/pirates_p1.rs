@@ -111,8 +111,8 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Hooktusk, Master Marauder: after you Discover a card, give your other Pirates +1/+1
-        // (+2/+2), improved (by the base) by Golden minions you played this game.
+        // Hooktusk, Master Marauder (37.2.2): after you Discover a card, give your other Pirates
+        // +2/+2 (+4/+4), improved (by the base) by Golden minions you played this game.
         (
             "BG36_344",
             Script {
@@ -121,19 +121,153 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                         return;
                     }
                     let n = c.player_ref(me.side).map_or(0, |p| p.stats.golden_played);
-                    let k = me.g() * (1 + n);
-                    for t in c.friendly_where(me.side, |m| m.is(Races::PIRATE)) {
+                    let k = 2 * me.g() * (1 + n);
+                    for t in c.friendly_where(me.side, |m| m.is(Races::PIRATE) && m.eid != me.eid) {
                         c.buff(t, k, k);
                     }
                 }),
                 listens: ev::DISCOVERED,
-                // "After you Discover a card, give your Pirates +1/+1. (Improved by
+                // "After you Discover a card, give your other Pirates +2/+2. (Improved by
                 // Golden minions you played this game!)"
                 shown: Some(|c, sh| {
                     let n = c.player_ref(sh.side).map_or(0, |p| p.stats.golden_played);
-                    let k = sh.g() * (1 + n);
+                    let k = 2 * sh.g() * (1 + n);
                     vec![k, k]
                 }),
+                ..E
+            },
+        ),
+        // ------------------------------------------------------------------ 37.2.2 Pirates (Phase 1C-3)
+        // Cut-rate Crewman (BG37_238): Taunt. This costs (2) (`Game::slot_price`).
+        ("BG37_238", E),
+        // Hostile Haggler (BG37_031): At the start of your turn, reduce the cost of two random
+        // cards in the Tavern by (1) ((2)).
+        (
+            "BG37_031",
+            Script {
+                start_of_turn: Some(|c, me| {
+                    let Some(p) = c.owner[me.side] else { return };
+                    let n = c.g.players[p].shop.len();
+                    let mut idxs: Vec<usize> = (0..n).collect();
+                    c.g.rng.shuffle(&mut idxs);
+                    for i in idxs.into_iter().take(2) {
+                        c.g.players[p].shop[i].cost_mod =
+                            c.g.players[p].shop[i].cost_mod.saturating_sub(me.g());
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Ambitious Cannoneer (BG37_314): Mission: End your turn with this at 6 Attack or higher
+        // to increase your maximum Gold by 1 (2).
+        (
+            "BG37_314",
+            Script {
+                end_of_turn: Some(|c, me| {
+                    if c.minion(me.eid).is_some_and(|m| m.atk >= 6)
+                        && c.complete_mission(me.side, me.eid)
+                    {
+                        c.add_max_gold(me.side, me.g());
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Ruthless Pursuer (BG37_232): When you sell this, Refresh the Tavern with two (four)
+        // extra Bounties that cost (1).
+        (
+            "BG37_232",
+            Script {
+                on_sell: Some(|c, me| {
+                    c.refresh_shop(me.side);
+                    let Some(p) = c.owner[me.side] else { return };
+                    for _ in 0..(2 * me.g()) {
+                        let Some(&id) = c.g.rng.pick(&BOUNTIES) else {
+                            break;
+                        };
+                        if !c.shop_make_room(me.side) {
+                            break;
+                        }
+                        let sid = c.g.alloc_eid();
+                        let mut slot = crate::state::ShopSlot::new(sid, Item::spell(cid(id)));
+                        slot.price = Some(1);
+                        c.g.players[p].shop.push(slot);
+                    }
+                }),
+                ..E
+            },
+        ),
+        // Crooked Banker (BG37_231): Activate (1): Reduce the cost of cards in the Tavern by
+        // (1) ((2)).
+        (
+            "BG37_231",
+            Script {
+                activate: Some((1, TargetSpec::None, |c, me, _| {
+                    let Some(p) = c.owner[me.side] else { return };
+                    for slot in &mut c.g.players[p].shop {
+                        slot.cost_mod = slot.cost_mod.saturating_sub(me.g());
+                    }
+                })),
+                ..E
+            },
+        ),
+        // Freedom Fighter (BG37_033): Whenever you buy a card that costs (2) or less, give your
+        // Pirates +5/+5 (twice).
+        (
+            "BG37_033",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Bought { side, price, .. } = e
+                        && *side == me.side
+                        && *price <= 2
+                    {
+                        for _ in 0..me.g() {
+                            for t in c.friendly_where(me.side, |m| m.is(Races::PIRATE)) {
+                                c.buff(t, 5, 5);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::BOUGHT,
+                ..E
+            },
+        ),
+        // Peggy Sturdybone (37.2.2): Whenever a card is added to your hand, give another friendly
+        // Pirate +2/+2 (twice).
+        (
+            "BG25_032",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::CardAdded { side, .. } if *side == me.side) {
+                        for _ in 0..me.g() {
+                            if let Some(t) = c
+                                .random_friendly(me.side, |m| m.is(Races::PIRATE) && m.eid != me.eid)
+                            {
+                                c.buff(t, 2, 2);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::CARD_ADDED,
+                ..E
+            },
+        ),
+        // Wizened Captain (37.2.2): Whenever you cast a Tavern spell, give your Pirates +3/+2
+        // (twice).
+        (
+            "BG33_826",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if matches!(e, Event::SpellCast { side, tavern: true, .. } if *side == me.side)
+                    {
+                        for _ in 0..me.g() {
+                            for t in c.friendly_where(me.side, |m| m.is(Races::PIRATE)) {
+                                c.buff(t, 3, 2);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::SPELL_CAST,
                 ..E
             },
         ),

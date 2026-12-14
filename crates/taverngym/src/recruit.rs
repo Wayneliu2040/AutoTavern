@@ -1522,13 +1522,27 @@ impl Game {
                 {
                     return Some((0, false, Some(totem)));
                 }
-                let mut price = s.price.unwrap_or_else(|| self.minion_price(p));
+                // Cut-rate Crewman: "This costs (2)."
+                let mut price = s.price.unwrap_or_else(|| {
+                    let base = self.minion_price(p);
+                    if db().normal_of(card) == crate::cardid!("BG37_238") {
+                        base.min(2)
+                    } else {
+                        base
+                    }
+                });
                 // Electrode Attractor: Magnetic Mechs cost (2).
                 if m.is(Races::MECH)
                     && m.has(Kw::MAGNETIC)
                     && has(crate::cardid!("BG35_MagicItem_743"))
                 {
                     price = 2;
+                }
+                price = (price + s.cost_mod).max(0);
+                // Future Fighter: reduce the cost of the next Battlecry minion(s) you buy by (1).
+                if pl.stats.battlecry_discount_charges > 0 && db().get(card).mech.has(Mech::BATTLECRY)
+                {
+                    price = (price - 1).max(0);
                 }
                 // Pilgrimp Sticker: one Demon each turn costs Health.
                 let pilgrimp = crate::cardid!("BG32_MagicItem_821");
@@ -1551,7 +1565,8 @@ impl Game {
                 Some((price, health || crate::content::sargeras_ready(pl), None))
             }
             Item::Spell { .. } => {
-                let price = self.spell_price(p, card);
+                let base = s.price.unwrap_or_else(|| self.spell_price(p, card));
+                let price = (base + s.cost_mod).max(0);
                 // Bazaar Sticker: one Tavern spell each turn costs Health.
                 let bazaar = crate::cardid!("BG32_MagicItem_822");
                 if crate::content::is_tavern_spell(card)
@@ -1769,6 +1784,12 @@ impl Game {
                 if is_minion {
                     pl.stats.minions_bought += 1;
                     pl.stats.minions_bought_turn += 1;
+                    if rule.is_none()
+                        && pl.stats.battlecry_discount_charges > 0
+                        && db().get(card).mech.has(Mech::BATTLECRY)
+                    {
+                        pl.stats.battlecry_discount_charges -= 1;
+                    }
                 } else if crate::content::is_tavern_spell(card) {
                     pl.stats.spell_discount_next = 0;
                 }
