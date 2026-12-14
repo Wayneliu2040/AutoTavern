@@ -66,20 +66,20 @@ impl CardId {
     /// a trinket the player already owns. It has the same card data and script (`db().get`
     /// and `script` ignore the mark) but is a different key for per-card counters.
     pub const COPY: u16 = 0x8000;
-    /// The table has fewer than 4096 definitions. Four high bits distinguish up to
-    /// sixteen owned instances (Eclipse, Souvenir Stand, Cubes), without changing
-    /// the historic first-copy bit or any unmarked card index.
-    pub const INSTANCE_MASK: u16 = 0xf000;
+    /// The table has fewer than 8192 definitions (4,285 in 37.2.2). Three high bits distinguish
+    /// up to eight owned instances (matching the 8 trinket slots), without changing the historic
+    /// first-copy bit (`COPY = 0x8000`) or any unmarked card index.
+    pub const INSTANCE_MASK: u16 = 0xe000;
     pub const BASE_MASK: u16 = !Self::INSTANCE_MASK;
-    pub const INSTANCES: u16 = 16;
+    pub const INSTANCES: u16 = 8;
     pub fn instance(self, ordinal: u16) -> CardId {
         assert!(ordinal < Self::INSTANCES);
-        let mark = (ordinal >> 1) | ((ordinal & 1) << 3);
-        CardId(self.base().0 | (mark << 12))
+        let mark = (ordinal >> 1) | ((ordinal & 1) << 2);
+        CardId(self.base().0 | (mark << 13))
     }
     pub fn instance_ordinal(self) -> u16 {
-        let mark = self.0 >> 12;
-        ((mark & 7) << 1) | (mark >> 3)
+        let mark = self.0 >> 13;
+        ((mark & 3) << 1) | (mark >> 2)
     }
     pub fn copy(self) -> CardId {
         CardId(self.0 | Self::COPY)
@@ -468,9 +468,9 @@ mod tests {
     #[test]
     fn pool_counts_match_current_ruleset() {
         let d = db();
-        assert_eq!(d.iter().filter(|c| c.pools.minion).count(), 245);
-        assert_eq!(d.iter().filter(|c| c.pools.hero).count(), 116);
-        assert_eq!(d.iter().filter(|c| c.pools.spell).count(), 70);
+        assert_eq!(d.iter().filter(|c| c.pools.minion).count(), 253);
+        assert_eq!(d.iter().filter(|c| c.pools.hero).count(), 120);
+        assert_eq!(d.iter().filter(|c| c.pools.spell).count(), 78);
         assert_eq!(d.iter().filter(|c| c.pools.trinket).count(), 234);
     }
 

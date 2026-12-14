@@ -169,11 +169,10 @@ pub struct RulesConfig {
     #[serde(default)]
     pub volumizer_attached_grow: bool,
 
-    // --- Timewarped Tavern (34.2 system; off in 36.6.3) -------------------------------------
-    /// Every player visits the Timewarped Tavern on `timewarp_turns` (Minor, Major). Off:
-    /// the system is not active in the current patch; Morchie and Murozond still visit on
-    /// their own turns, and effects can still Discover Timewarp cards.
-    #[serde(default)]
+    // --- Timewarped Tavern (active in 37.2.2 / Season 15) -------------------------------------
+    /// Every player visits the Timewarped Tavern on `timewarp_turns` (Minor, Major). On by
+    /// default in 37.2.2 (Season 15); Morchie and Murozond also visit on their own turns.
+    #[serde(default = "yes")]
     pub timewarp_enabled: bool,
     /// Experimental mode: a global turn-four Quest, Buddies and Timewarp, with the extra actions
     /// of `Game::extra_action`. Off by default.
@@ -260,8 +259,8 @@ impl Default for RulesConfig {
             damage_cap_until_alive: 4,
             max_combat_attacks: 400,
             max_effect_depth: 64,
-            lesser_trinket_turn: 6,
-            greater_trinket_turn: 9,
+            lesser_trinket_turn: 0,
+            greater_trinket_turn: 0,
             trinket_choices: 4,
             trinket_type_min: trinket_type_min(),
             trinket_pivot_discount: 2,
@@ -276,7 +275,7 @@ impl Default for RulesConfig {
             dark_gift_t9_first_t5_pct: 50,
             dark_gift_late_t6_pct: 50,
             volumizer_attached_grow: false,
-            timewarp_enabled: false,
+            timewarp_enabled: true,
             experimental_mode: false,
             timewarp_turns: timewarp_turns(),
             timewarp_chronum: 2,

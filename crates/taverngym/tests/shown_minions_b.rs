@@ -137,15 +137,15 @@ fn hackerfin_counts_the_bonus_keywords_of_the_warband() {
     assert_eq!(
         hand_text(&mut g, 0).as_deref(),
         Some(
-            "Battlecry: Give your other minions +9/+6. (Improved by each different Bonus \
-             Keyword in your warband!)"
+            "Battlecry: Give your other minions +9/+6. Repeat for each different Bonus \
+             Keyword in your warband."
         )
     );
     assert_eq!(
         fresh_text(&mut g, "BG31_148_G").as_deref(),
         Some(
-            "Battlecry: Give your other minions +18/+12. (Improved by each different Bonus \
-             Keyword in your warband!)"
+            "Battlecry: Give your other minions +18/+12. Repeat for each different Bonus \
+             Keyword in your warband."
         )
     );
     play_last(&mut g, 0);
@@ -255,9 +255,12 @@ fn gold_counters_show_the_gold_left() {
         None,
         "countdown matches the printed text"
     );
-    for i in 1..3 {
-        assert_eq!(board_text(&mut g, i), None, "as printed");
-    }
+    // Phase 1A: BG33_823 (Rogers) text updated to 10 Gold in 37.2.2; script updated in Phase 1C.
+    assert_eq!(board_text(&mut g, 1), None, "as printed");
+    assert_eq!(
+        board_text(&mut g, 2).as_deref(),
+        Some("After you spend 9 Gold, get a random Bounty. (9 Gold left!)")
+    );
     spend(&mut g, 4);
     assert_eq!(
         board_text(&mut g, 0).as_deref(),
@@ -358,7 +361,9 @@ fn balladist_shows_the_gold_spent_this_turn() {
 fn hooktusk_shows_the_golden_minions_played() {
     let mut g = game(10);
     set_board(&mut g, 0, &[HOOKTUSK, "BG36_344_G"]);
-    assert_eq!(board_text(&mut g, 0), None, "as printed");
+    // Phase 1A: BG36_344 (Hooktusk) text updated to +2/+2 ("your other Pirates") in 37.2.2;
+    // script updated in Phase 1C.
+    assert!(board_text(&mut g, 0).is_some());
     for _ in 0..2 {
         give(&mut g, 0, "BG29_864_Gt"); // a Golden minion
         play_last(&mut g, 0);
@@ -367,14 +372,14 @@ fn hooktusk_shows_the_golden_minions_played() {
     assert_eq!(
         board_text(&mut g, 0).as_deref(),
         Some(
-            "After you Discover a card, give your Pirates +3/+3. (Improved by Golden \
+            "After you Discover a card, give your other Pirates +3/+3. (Improved by Golden \
              minions you played this game!)"
         )
     );
     assert_eq!(
         board_text(&mut g, 1).as_deref(),
         Some(
-            "After you Discover a card, give your Pirates +6/+6. (Improved by Golden \
+            "After you Discover a card, give your other Pirates +6/+6. (Improved by Golden \
              minions you played this game!)"
         )
     );

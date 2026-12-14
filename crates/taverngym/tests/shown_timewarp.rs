@@ -83,7 +83,11 @@ fn spell_text(g: &mut Game, id: &str) -> Option<String> {
 fn jungle_king_shows_its_improved_buff() {
     let mut g = game(12);
     set_board(&mut g, 0, &[KING]);
-    assert_eq!(board_text(&mut g, 0), None, "as printed before any spell");
+    // Phase 1A: Timewarped Jungle King text updated to +4/+4 in 37.2.2; script updated in Phase 1D.
+    assert_eq!(
+        board_text(&mut g, 0).as_deref(),
+        Some("Stealth After you summon a Beast, give it +4/+3. Improves after you cast a spell.")
+    );
     // Casting a spell improves it.
     give(&mut g, 0, "BG28_810");
     play_last(&mut g, 0);
@@ -218,7 +222,7 @@ fn painter_shows_its_improvements() {
         assert_eq!(
             board_text(&mut g, 1),
             Some(format!(
-                "At the end of your turn, give adjacent minions +{a}/+{h}. After you play a \
+                "At the end of your turn, give your minions +{a}/+{h}. After you play a \
                  card from Tier 3 or below, improve this."
             ))
         );

@@ -64,12 +64,12 @@ fn bassgill_summons_the_highest_health_hand_minions_with_divine_shield() {
         set_board(&mut g, 0, &[id]);
         give(&mut g, 0, MURKY); // 5/5
         give(&mut g, 0, MRRRGLR); // 8/8
-        give(&mut g, 0, SCOURFIN); // 7/7
+        give(&mut g, 0, SCOURFIN); // 5/5 in 37.2.2
         let board = kill_in_combat(&mut g, 0);
-        let expect = [(8, 8, true), (7, 7, true)];
+        let expect = [(8, 8, true), (5, 5, true)];
         assert_eq!(board, expect[..n].to_vec());
         // The hand is untouched (no Divine Shield on the cards themselves).
-        assert_eq!(hand_stats(&g, 0), vec![(5, 5), (8, 8), (7, 7)]);
+        assert_eq!(hand_stats(&g, 0), vec![(5, 5), (8, 8), (5, 5)]);
         assert!(g.players[0].hand.iter().all(|h| {
             h.item
                 .as_minion()
@@ -84,25 +84,25 @@ fn interpreter_buffs_mechs_on_play_and_once_on_magnetize() {
     set_board(&mut g, 0, &[INTERPRETER, ANNOY, SCOURFIN]);
     give(&mut g, 0, SENSEI);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(9, 11), (9, 9), (7, 7), (9, 9)]);
+    assert_eq!(stats(&g, 0), vec![(9, 9), (9, 9), (5, 5), (9, 9)]);
     // A Murloc is not a Mech.
     give(&mut g, 0, MURKY);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0)[..2], [(9, 11), (9, 9)]);
+    assert_eq!(stats(&g, 0)[..2], [(9, 9), (9, 9)]);
     // Magnetizing Wargear (6/5) on the Annoy-o-Tron: one trigger, not two.
     give(&mut g, 0, "BG_BOT_563");
     let hand = g.players[0].hand.len() - 1;
     g.apply(0, Action::Magnetize { hand, board: 1 }).unwrap();
     assert_eq!(
         stats(&g, 0),
-        vec![(12, 14), (9 + 6 + 3, 9 + 5 + 3), (7, 7), (12, 12), (5, 5)]
+        vec![(12, 12), (9 + 6 + 3, 9 + 5 + 3), (5, 5), (12, 12), (5, 5)]
     );
     // Golden: +6/+6.
     let mut g = game(702);
     set_board(&mut g, 0, &["BG34_Giant_120_G", ANNOY]);
     give(&mut g, 0, SENSEI);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(18, 22), (12, 12), (12, 12)]);
+    assert_eq!(stats(&g, 0), vec![(18, 18), (12, 12), (12, 12)]);
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn sensei_buffs_adjacent_mechs_at_end_of_turn() {
         let s = stats(&g, 0);
         assert_eq!(s[0], (6 + 3 * k, 6 + 3 * k));
         // Not a Mech; not adjacent.
-        assert_eq!(s[2..], [(7, 7), (6, 6)]);
+        assert_eq!(s[2..], [(5, 5), (6, 6)]);
     }
 }
 
@@ -233,7 +233,7 @@ fn painter_improves_on_low_tier_cards() {
         g.apply(0, Action::EndTurn).unwrap();
         let s = stats(&g, 0);
         assert_eq!(s[0], (6 + 6 * k, 6 + 4 * k));
-        assert_eq!(s[2], (7 + 6 * k, 7 + 4 * k));
+        assert_eq!(s[2], (5 + 6 * k, 5 + 4 * k));
         assert_eq!(s[3], (6, 6));
     }
 }
@@ -266,7 +266,7 @@ fn mrrrglr_gives_hand_stats_to_adjacent_murlocs() {
         let mut c = combat_ctx(&mut g);
         c.run_board_hook(0, |s| s.start_of_combat, 1, "Start of Combat");
         let s: Vec<(i32, i32)> = c.boards[0].iter().map(|m| (m.atk, m.hp)).collect();
-        assert_eq!(s[0], (7 + 10 * k, 7 + 12 * k));
+        assert_eq!(s[0], (5 + 10 * k, 5 + 12 * k));
         assert_eq!(s[1], (8 * k, 8 * k));
         assert_eq!(s[2], (6, 6));
     }
@@ -280,7 +280,7 @@ fn immortal_gains_adjacent_stats() {
         let mut c = combat_ctx(&mut g);
         c.run_board_hook(0, |s| s.start_of_combat, 1, "Start of Combat");
         let m = &c.boards[0][1];
-        assert_eq!((m.atk, m.hp), (8 * k + 13 * k, 8 * k + 13 * k));
+        assert_eq!((m.atk, m.hp), (8 * k + 11 * k, 8 * k + 11 * k));
     }
 }
 
@@ -329,7 +329,7 @@ fn squallfin_buffs_hand_and_board_after_a_murloc() {
         let d = 2 * k;
         assert_eq!(
             stats(&g, 0),
-            vec![(base.0 + d, base.1 + d), (6 + d, 6 + d), (7 + d, 7 + d)]
+            vec![(base.0 - k + d, base.1 + d), (6 + d, 6 + d), (5 + d, 5 + d)]
         );
         assert_eq!(hand_stats(&g, 0), vec![(6 + d, 6 + d)]);
         // A Mech doesn't trigger it.

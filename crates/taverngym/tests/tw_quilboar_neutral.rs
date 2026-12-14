@@ -157,7 +157,7 @@ fn piper_and_gemsplitter_improve_blood_gem_attack() {
         for _ in 0..5 {
             c.damage(0, piper, 1);
         }
-        assert_eq!(c.minion(piper).unwrap().hp, 3);
+        assert_eq!(c.minion(piper).unwrap().hp, 5);
     }
     assert_eq!(g.players[0].stats.gem_atk, 3);
     assert_eq!(g.players[0].stats.gem_hp, 0);
@@ -171,7 +171,7 @@ fn piper_and_gemsplitter_improve_blood_gem_attack() {
     // The bonus shows on the next Blood Gem.
     give(&mut g, 0, GEM);
     cast_on(&mut g, 0, 0);
-    assert_eq!(stats(&g, 0)[0], (2 + 7, 8 + 1));
+    assert_eq!(stats(&g, 0)[0], (2 + 7, 10 + 1));
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn bonker_rally_plays_permanent_gems_on_the_others() {
         assert_eq!(c.minion(bonker).unwrap().atk, 7);
     }
     // Two permanent Blood Gems on the other minion, none on Bonker.
-    assert_eq!(stats(&g, 0), vec![(7, 14), (7, 5)]);
+    assert_eq!(stats(&g, 0), vec![(7, 14), (8, 5)]);
     assert_eq!(g.players[0].board[1].gems, 2);
 }
 
@@ -198,9 +198,9 @@ fn nalaa_buffs_one_minion_of_each_type_on_a_spell() {
     cast_on(&mut g, 0, 0);
     let s = stats(&g, 0);
     // Nalaa has no type: only the Blood Gem's +1/+1.
-    assert_eq!(s[0], (13, 13));
+    assert_eq!(s[0], (18, 17));
     // Exactly one of the two Quilboar gets +4/+3.
-    let piper = s[1] == (6, 11);
+    let piper = s[1] == (6, 13);
     let bonker = s[2] == (11, 17);
     assert!(piper != bonker, "{s:?}");
     assert!(piper || s[1] == (2, 8));
@@ -248,9 +248,9 @@ fn lil_quilboar_gems_your_quilboar() {
     c.destroy(lil);
     c.resolve_deaths();
     let m = c.minion(piper).unwrap();
-    assert_eq!((m.atk, m.hp, m.gems), (5, 11, 3));
+    assert_eq!((m.atk, m.hp, m.gems), (5, 13, 3));
     let m = c.minion(nalaa).unwrap();
-    assert_eq!((m.atk, m.hp), (12, 12));
+    assert_eq!((m.atk, m.hp), (16, 16));
     // Reborn comes back after the Deathrattle: no gems on it.
     assert_eq!(c.boards[0].len(), 3);
     assert_eq!((c.boards[0][0].atk, c.boards[0][0].hp), (5, 1));
@@ -449,7 +449,7 @@ fn bloodbinder_gives_gems_and_bandit_discards_one() {
         assert!(matches!(h.item, Item::Spell { card, data: 4 } if card == cid(GEM)));
     }
     assert_eq!(g.players[0].stats.cards_discarded, 1);
-    assert_eq!(stats(&g, 0), vec![(16, 12), (11, 17)]);
+    assert_eq!(stats(&g, 0), vec![(16, 12), (12, 18)]);
     // The marked gems are still Blood Gems when played.
     cast_on(&mut g, 0, 0);
     assert_eq!(stats(&g, 0)[0], (17, 13));
@@ -458,5 +458,5 @@ fn bloodbinder_gives_gems_and_bandit_discards_one() {
     let mut g = game(15);
     set_board(&mut g, 0, &[BANDIT]);
     end_turn_all(&mut g);
-    assert_eq!(stats(&g, 0), vec![(7, 13)]);
+    assert_eq!(stats(&g, 0), vec![(8, 14)]);
 }

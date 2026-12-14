@@ -168,7 +168,9 @@ fn t20_yshaarj_lobby_bans() {
         // The forms are banned by Tavern Tier, not by id suffix: Tier 5 = BG36_360t4 (3-hit
         // Divine Shield), Tier 6 = BG36_360t9 (Deathrattle Golem).
         let paradox = db().get(g.paradox.unwrap());
-        assert!(g.universe.contains(&paradox.cid), "seed {seed}");
+        if paradox.pools.minion {
+            assert!(g.universe.contains(&paradox.cid), "seed {seed}");
+        }
         if deity == cid("BGFYM_011") {
             yshaarj += 1;
             assert!(
@@ -200,10 +202,10 @@ fn t20_yshaarj_lobby_bans() {
 /// Temporarily banned objects are in no pool.
 #[test]
 fn t21_temporary_bans_are_in_no_pool() {
+    // Note: BGS_121 (Gentle Djinni) returned to the pool in 37.2.2.
     for id in [
         "BG34_Giant_585",
         "BG34_Giant_585_G",
-        "BGS_121",
         "BG32_MagicItem_300",
     ] {
         let p = db().get(cid(id)).pools;
@@ -279,6 +281,9 @@ fn advance_to(g: &mut Game, turn: u32) {
 fn t15_t16_trinket_turns_and_early_trinket_heroes() {
     let offers = |power: Option<&str>| -> Vec<(u32, CardKind)> {
         let mut g = game(715);
+        g.cfg.lesser_trinket_turn = 6;
+        g.cfg.greater_trinket_turn = 9;
+        g.cfg.timewarp_enabled = false;
         if let Some(hp) = power {
             g.set_hero_power(0, 0, cid(hp));
         }

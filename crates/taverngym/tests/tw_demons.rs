@@ -56,7 +56,7 @@ fn rewinder_and_archimonde_rewind_hero_damage() {
     assert_eq!(total_hp(&g), hp, "rewound");
     assert_eq!(
         stats(&g, 0),
-        vec![(5, 5), (5, 6), (2, 2)],
+        vec![(6, 8), (5, 6), (2, 2)],
         "Demons +1 Health"
     );
     assert_eq!(g.players[0].stats.spell_discount_next, 1);
@@ -64,7 +64,7 @@ fn rewinder_and_archimonde_rewind_hero_damage() {
     set_board(&mut g, 0, &["BG34_Giant_300_G", "BG34_Giant_596_G"]);
     g.with_recruit(0, |c| c.hero_damage(0, 3));
     assert_eq!(total_hp(&g), hp);
-    assert_eq!(stats(&g, 0), vec![(10, 10), (10, 12)]);
+    assert_eq!(stats(&g, 0), vec![(12, 16), (10, 12)]);
     assert_eq!(g.players[0].stats.spell_discount_next, 3);
 }
 
@@ -192,10 +192,10 @@ fn overfiend_buffs_demons_after_buying_a_card() {
     g.players[0].gold = 10;
     set_board(&mut g, 0, &["BG34_PreMadeChamp_011", IMP, SNAKE]);
     g.apply(0, Action::Buy(0)).unwrap();
-    assert_eq!(stats(&g, 0), vec![(11, 17), (5, 5), (2, 2)]);
+    assert_eq!(stats(&g, 0), vec![(9, 17), (5, 5), (2, 2)]);
     set_board(&mut g, 0, &["BG34_PreMadeChamp_011_G", IMP]);
     g.apply(0, Action::Buy(0)).unwrap();
-    assert_eq!(stats(&g, 0), vec![(22, 34), (9, 9)]);
+    assert_eq!(stats(&g, 0), vec![(18, 34), (9, 9)]);
 }
 
 #[test]

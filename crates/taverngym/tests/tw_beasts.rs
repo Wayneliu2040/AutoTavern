@@ -79,9 +79,9 @@ fn chameleon_becomes_a_copy_of_its_left_neighbour() {
         start_of_combat(&mut c);
         let b = &c.boards[0];
         // The normal one copies the Hyena; the golden one makes a Golden copy of that copy.
-        assert_eq!((b[1].card, b[1].atk, b[1].hp), (cid(HYENA), 10, 5));
+        assert_eq!((b[1].card, b[1].atk, b[1].hp), (cid(HYENA), 10, 4));
         assert_eq!(b[2].card, db().golden_of(cid(HYENA)));
-        assert_eq!((b[2].atk, b[2].hp), (13, 10));
+        assert_eq!((b[2].atk, b[2].hp), (13, 8));
         assert!(b[2].golden);
         assert_eq!(b.iter().map(|m| m.eid).collect::<Vec<_>>(), eids);
     }
@@ -170,6 +170,7 @@ fn golden_nellies_ship_crews_two_pirates_and_replaces_them_each_turn() {
 #[test]
 fn every_third_boar_death_gives_a_golden_beast() {
     let mut g = game_with(5, Races::BEAST);
+    g.players[0].tier = 3;
     for _ in 0..3 {
         give(&mut g, 0, BOAR);
         play_last(&mut g, 0);
@@ -286,7 +287,7 @@ fn hyena_grows_permanently_when_a_friendly_beast_dies() {
         let cat = c.friendly(0)[1];
         kill(c, cat);
     });
-    assert_eq!(stats(&g, 0), vec![(5, 7), (1, 1), (10, 14)]);
+    assert_eq!(stats(&g, 0), vec![(5, 6), (1, 1), (10, 12)]);
     {
         let mut c = combat_ctx(&mut g);
         // An enemy Beast doesn't count.
@@ -296,7 +297,7 @@ fn hyena_grows_permanently_when_a_friendly_beast_dies() {
         kill(&mut c, cat);
     }
     // The combat gain is kept by the warband.
-    assert_eq!(stats(&g, 0), vec![(7, 9), (1, 1), (14, 18)]);
+    assert_eq!(stats(&g, 0), vec![(7, 8), (1, 1), (14, 16)]);
 }
 
 #[test]
@@ -395,14 +396,14 @@ fn jungle_king_buffs_summoned_beasts_and_improves_with_spells() {
     assert!(g.players[0].board[0].has(Kw::STEALTH));
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(8, 12), (5, 4)]);
+    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 4)]);
     // A spell improves it: +8/+6.
     give(&mut g, 0, "BG28_810");
     play_last(&mut g, 0);
     assert_eq!(g.players[0].board[0].counter, 1);
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(8, 12), (5, 4), (9, 7)]);
+    assert_eq!(stats(&g, 0), vec![(8, 11), (5, 4), (9, 7)]);
     // A non-Beast gets nothing; in combat the buff applies to summons too.
     {
         let mut c = combat_ctx(&mut g);
@@ -418,5 +419,5 @@ fn jungle_king_buffs_summoned_beasts_and_improves_with_spells() {
     play_last(&mut g, 0);
     give(&mut g, 0, TABBYCAT);
     play_last(&mut g, 0);
-    assert_eq!(stats(&g, 0), vec![(16, 24), (17, 13)]);
+    assert_eq!(stats(&g, 0), vec![(16, 22), (17, 13)]);
 }

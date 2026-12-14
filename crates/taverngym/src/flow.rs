@@ -19,18 +19,18 @@ use crate::types::{EntityId, Kw, PlayerId, Races};
 /// The first `HERO_BANS_BEFORE_SHUFFLE` entries are taken out before the hero list is shuffled,
 /// the others after it (`Game::new`): taking them out late leaves the other heroes in the same
 /// order and keeps the lobby's random stream.
-const HERO_BANS_BEFORE_SHUFFLE: usize = 4;
+const HERO_BANS_BEFORE_SHUFFLE: usize = 2;
 const HERO_BANNED_WITH: [(&str, Races); 10] = [
-    ("BG34_HERO_000", Races::ABERRATION), // Murozond, Unbounded
-    ("BG34_HERO_004", Races::ABERRATION), // Morchie
-    ("BG23_HERO_306", Races::ABERRATION), // Sylvanas Windrunner
+    ("BG23_HERO_306", Races::ABERRATION),      // Sylvanas Windrunner
     ("TB_BaconShop_HERO_45", Races::ABERRATION), // Arch-Villain Rafaam (36.6.3)
+    ("TB_BaconShop_HERO_27", Races::PIRATE),   // Sindragosa (37.2.2)
+    ("TB_BaconShop_HERO_49", Races::PIRATE),   // Millhouse Manastorm (37.2.2)
     ("TB_BaconShop_HERO_10", Races::ELEMENTAL), // Trade Prince Gallywix
     ("TB_BaconShop_HERO_91", Races::ELEMENTAL), // Zephrys, the Great
-    ("TB_BaconShop_HERO_95", Races::MECH), // Greybough
-    ("BG20_HERO_282", Races::DRAGON),     // Tamsin Roame
-    ("TB_BaconShop_HERO_08", Races::DRAGON), // Illidan Stormrage
-    ("BG20_HERO_301", Races::NAGA),       // Mutanus the Devourer
+    ("TB_BaconShop_HERO_95", Races::MECH),     // Greybough
+    ("BG20_HERO_282", Races::DRAGON),          // Tamsin Roame
+    ("TB_BaconShop_HERO_08", Races::DRAGON),   // Illidan Stormrage
+    ("BG20_HERO_301", Races::NAGA),            // Mutanus the Devourer
 ];
 /// Y'Shaarj lobbies additionally ban these.
 const YSHAARJ_HERO_BANS: [&str; 4] = [
@@ -487,8 +487,8 @@ impl Game {
         };
         // Two separate tests: a Greater offer moved onto the Lesser turn (Marin with Ornate
         // Clock) comes that turn too, on top of the Lesser one.
-        let greater_due = turn >= greater && !pl.greater_offered;
-        if turn == lesser {
+        let greater_due = greater > 0 && turn >= greater && !pl.greater_offered;
+        if lesser > 0 && turn == lesser {
             self.offer_trinkets(p, CardKind::TrinketLesser);
         }
         if greater_due {

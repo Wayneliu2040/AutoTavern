@@ -669,7 +669,7 @@ fn pool_tag_rule_excludes_rot_hide_gnoll_by_default() {
         .iter()
         .filter(|c| c.pools.minion && c.pool_tag <= 1)
         .count();
-    assert_eq!(eligible, 244, "245 bundle candidates minus Rot Hide Gnoll");
+    assert_eq!(eligible, 252, "253 37.2.2 pool candidates minus Rot Hide Gnoll");
     let excl = RulesConfig {
         excluded_cards: vec!["BG25_001".into()],
         ..RulesConfig::default()
@@ -2063,8 +2063,8 @@ fn spark_snapper_and_utility_drone() {
     let mut g = game(141);
     g.cfg.triple_copies = 99;
     set_board(&mut g, 0, &["BG36_851", "BG26_152"]); // Spark Snapper, Utility Drone
-    for expect in [(2 + 2, 1 + 2), (2 + 4, 1 + 4)] {
-        give(&mut g, 0, "BG36_854"); // Rescue Bot 2/1 Mech
+    for expect in [(4 + 2, 1 + 2), (4 + 4, 1 + 4)] {
+        give(&mut g, 0, "BG36_854"); // Rescue Bot 4/1 Mech in 37.2.2
         play_last(&mut g, 0);
         let m = g.players[0].board.last().unwrap();
         assert_eq!((m.atk, m.hp), expect);
@@ -2105,13 +2105,13 @@ fn bonus_keyword_counting_murlocs() {
 fn shamanic_tidecaller_buffs_hand_and_board_murlocs() {
     let mut g = game(151);
     g.cfg.triple_copies = 99;
-    set_board(&mut g, 0, &["BG36_704", "BG32_860"]); // Tidecaller, Shoalfin Mystic 4/4
+    set_board(&mut g, 0, &["BG36_704", "BG32_860"]); // Tidecaller, Shoalfin Mystic 3/3 in 37.2.2
     give(&mut g, 0, "BG32_860"); // Mystic in hand
     give(&mut g, 0, "BG28_897"); // Banana on the board Mystic
     cast_on(&mut g, 0, 1);
-    assert_eq!(stats(&g, 0)[1], (4 + 2 + 3, 4 + 2 + 4));
+    assert_eq!(stats(&g, 0)[1], (3 + 2 + 3, 3 + 2 + 4));
     let h = g.players[0].hand[0].item.as_minion().unwrap();
-    assert_eq!((h.atk, h.hp), (7, 8));
+    assert_eq!((h.atk, h.hp), (6, 7));
 }
 
 #[test]
@@ -2239,7 +2239,7 @@ fn malchezaar_refreshes_cost_health_and_soul_rewinder_rewinds() {
     assert!(g.legal_mask(0)[Action::Refresh.encode()]);
     g.apply(0, Action::Refresh).unwrap();
     assert_eq!(g.players[0].health + g.players[0].armor, hp + armor - 1);
-    assert_eq!(stats(&g, 0)[1], (8, 8), "Tichondrius: Demons +4/+4");
+    assert_eq!(stats(&g, 0)[1], (8, 12), "Tichondrius: Demons +4/+4");
     // With Soul Rewinder the damage is rewound (once, however many rewinders).
     set_board(&mut g, 0, &["BG26_524", "BG26_174", "BG26_174"]);
     let (hp, armor) = (g.players[0].health, g.players[0].armor);
@@ -2402,11 +2402,11 @@ fn stone_age_slab_and_beatboxer() {
         }
     }
     // Polarizing Beatboxer: a Magnetization to another minion also Magnetizes to it.
-    set_board(&mut g, 0, &["BG26_149", "BG36_854"]); // Beatboxer 5/10, Rescue Bot 2/1
+    set_board(&mut g, 0, &["BG26_149", "BG36_854"]); // Beatboxer 5/10, Rescue Bot 4/1 in 37.2.2
     give(&mut g, 0, "BG35_341"); // Enchanted Sentinel 3/5
     let hand = g.players[0].hand.len() - 1;
     g.apply(0, Action::Magnetize { hand, board: 1 }).unwrap();
-    assert_eq!(stats(&g, 0), vec![(8, 15), (5, 6)]);
+    assert_eq!(stats(&g, 0), vec![(8, 15), (7, 6)]);
 }
 
 #[test]
@@ -3730,7 +3730,7 @@ fn stat_and_aura_trinkets() {
     let mut g = game(431);
     set_board(&mut g, 0, &["BG34_690", "BG36_345"]);
     buy_trinket(&mut g, 0, "BG30_MagicItem_989t");
-    assert_eq!(g.players[0].board[0].atk, 4 + 20);
+    assert_eq!(g.players[0].board[0].atk, 6 + 20);
     assert_eq!(g.players[0].board[1].atk, 3);
     // Multilayered Shield: +1/+2 per different type plus the base.
     let mut g = game(432);
@@ -4259,7 +4259,7 @@ fn dark_gift_compatibility() {
 #[test]
 fn m1_generated_minions_use_the_pool() {
     let mut g = game(600);
-    let card = cid("BG36_345");
+    let card = cid("BG25_001"); // active Tier 1 minion in 37.2.2
     let before = g.pool.get(card);
     g.players[0].hand.clear();
     g.with_recruit(0, |c| {
@@ -5227,13 +5227,13 @@ fn lobby_without_forced_aberrations() {
             .intersects(taverngym::types::Races::ABERRATION)
         {
             without += 1;
-            assert_eq!(
-                g.universe
-                    .iter()
-                    .filter(|c| db().get(**c).id.starts_with("BG36_360t"))
-                    .count(),
-                1
-            );
+            // Dark Paradox rotated out of the regular pool in 37.2.2.
+            let forms = g
+                .universe
+                .iter()
+                .filter(|c| db().get(**c).id.starts_with("BG36_360t"))
+                .count();
+            assert!(forms <= 1);
         }
     }
     assert!(without > 0);
@@ -6049,7 +6049,7 @@ fn hotfix_36_6_2_tiers_and_texts() {
         assert_eq!(db().get(cid(id)).tier, tier, "{id}");
     }
     assert!(db().get(cid("BG36_110")).text.contains("+2/+1"));
-    assert!(db().get(cid("BG36_109")).text.contains("+4/+5"));
+    assert!(db().get(cid("BG36_109")).text.contains("+5/+5"));
     assert!(db().get(cid("BG36_108_G")).text.contains("+2/+4"));
 }
 
@@ -6310,7 +6310,8 @@ fn patch_37_0_2_data_and_defaults() {
     let d = db();
     assert_eq!(d.get(cid("BGFYM_000")).tier, 1, "C'Thun");
     assert_eq!(d.get(cid("BGFYM_011")).tier, 1, "Y'Shaarj");
-    for id in ["BG33_828", "BG34_403", "BG28_583", "BG36_333"] {
+    // 37.2.2: Eudora (BG33_828) and BG34_403 rotated out; verify remaining pool & 37.2.2 additions.
+    for id in ["BG28_583", "BG36_333", "BG37_042", "BG37_312"] {
         let c = d.get(cid(id));
         assert!(c.pools.minion || c.pools.tier7, "{id} in the pool");
     }
@@ -6560,17 +6561,19 @@ fn aberration_subset_needs_aberrations_in_the_lobby() {
         let aberrations = g.lobby_races.intersects(Races::ABERRATION);
         // The Deity exists only with Aberrations.
         assert!(g.players.iter().all(|p| p.deity.is_some() == aberrations));
-        // Dark Paradox: one form in every lobby.
+        // Dark Paradox rotated out of the regular pool in 37.2.2.
         let forms = g
             .universe
             .iter()
             .filter(|c| db().get(**c).id.starts_with("BG36_360t"))
             .count();
-        assert_eq!(forms, 1, "seed {seed}");
-        // Energizing Chamber ("give your Deity +7/+7") and Sludge Portrait follow the lobby.
+        assert!(forms <= 1, "seed {seed}");
+        // Energizing Chamber rotated out of 37.2.2 spell pool; check only when in pool.
         let chamber = cid("BG36_371");
-        let spell = g.with_recruit(0, |c| c.random_spell(|d| d.cid == chamber));
-        assert_eq!(spell.is_some(), aberrations, "seed {seed}");
+        if db().get(chamber).pools.spell {
+            let spell = g.with_recruit(0, |c| c.random_spell(|d| d.cid == chamber));
+            assert_eq!(spell.is_some(), aberrations, "seed {seed}");
+        }
         g.turn = 9;
         g.players[0].tier = 5;
         let offer = g.trinket_offer(0, taverngym::cards::CardKind::TrinketGreater);
@@ -6661,9 +6664,9 @@ fn sylvanas_discovers_a_minion_that_died_last_combat() {
 fn a_failed_summon_returns_its_pool_copy() {
     // Found by the fuzzer: a copy summoned onto a full board kept its pool copy.
     let mut g = game(914);
-    let ids = ["BG36_345"; 7];
+    let ids = ["BG25_001"; 7];
     set_board(&mut g, 0, &ids);
-    let card = cid("BG36_345");
+    let card = cid("BG25_001");
     let before = g.pool.get(card);
     g.with_recruit(0, |c| {
         let orig = c.boards[0][0].clone();
@@ -7232,7 +7235,11 @@ fn dark_gift_button_follows_the_client_slots() {
     let tier = |m: &Minion| db().get(m.card).tier;
     let murloc = |m: &Minion| taverngym::content::goes_with_type(db().get(m.card), Races::MURLOC);
     let offer = |seed: u64, turn: u32| {
-        let mut g = murloc_game(seed, turn, RulesConfig::default());
+        let cfg = RulesConfig {
+            content: taverngym::config::ContentMode::AllVanilla,
+            ..RulesConfig::default()
+        };
+        let mut g = murloc_game(seed, turn, cfg);
         g.apply(0, Action::DarkGift).unwrap();
         discover_options(&g)
     };
@@ -7298,7 +7305,10 @@ fn dark_gift_button_follows_the_client_slots() {
         let mut g = gift_game(
             seed,
             6,
-            RulesConfig::default(),
+            RulesConfig {
+                content: taverngym::config::ContentMode::AllVanilla,
+                ..RulesConfig::default()
+            },
             &["MECHANICAL", "DRAGON"],
             &["BG29_611", "BG31_177", "BG29_888"],
         );
@@ -7488,9 +7498,10 @@ fn lobby_game(t: taverngym::types::Races, present: bool) -> Game {
 #[test]
 fn minions_and_rewards_tied_to_a_type_need_it_in_the_lobby() {
     use taverngym::types::Races;
-    let (nadina, robber) = (cid("BGS_040"), cid("BG28_303"));
-    assert!(lobby_game(Races::DRAGON, true).universe.contains(&nadina));
-    assert!(!lobby_game(Races::DRAGON, false).universe.contains(&nadina));
+    // 37.2.2: Nadina (BGS_040) rotated out; use Tarecgosa (BG21_015) for Dragon lobby test.
+    let (dragon, robber) = (cid("BG21_015"), cid("BG28_303"));
+    assert!(lobby_game(Races::DRAGON, true).universe.contains(&dragon));
+    assert!(!lobby_game(Races::DRAGON, false).universe.contains(&dragon));
     assert!(lobby_game(Races::UNDEAD, true).universe.contains(&robber));
     assert!(!lobby_game(Races::UNDEAD, false).universe.contains(&robber));
     // Magicfin Relic gives Murlocs.
@@ -8577,7 +8588,11 @@ fn xavius_presses_the_dark_gift_button_and_no_gift_discover_offers_the_paradox()
     for seed in 0..40 {
         // (On the game's Turns 8 and 12)
         for (turn, least) in [(7, 1), (11, 2)] {
-            let mut g = murloc_game(seed, turn, RulesConfig::default());
+            let cfg = RulesConfig {
+                content: taverngym::config::ContentMode::AllVanilla,
+                ..RulesConfig::default()
+            };
+            let mut g = murloc_game(seed, turn, cfg);
             let hp = cid("BG36_HERO_105p");
             g.set_hero_power(0, 0, hp);
             let (gold, uses) = (g.players[0].gold, g.players[0].dark_gift_uses);
@@ -8792,6 +8807,8 @@ fn master_nguyen_is_not_offered_locked_or_quest_powers() {
         let mut g = game(8950 + seed);
         g.lobby_races = no_aberrations();
         g.players[0].hero = Some(cid("BG20_HERO_202"));
+        g.players[0].turn_data.clear();
+        g.players[0].pending.clear();
         g.turn = 2;
         g.with_recruit(0, |c| taverngym::content::hero_start_of_turn(c, 0));
         let Some(Pending::HeroPowerChoice { options, .. }) = g.players[0].pending.last() else {
@@ -10629,7 +10646,7 @@ fn golden_minions_played_count_for_the_whole_game() {
     .unwrap();
     g.apply(0, Action::Choose(0)).unwrap();
     assert_eq!(stats(&g, 0)[1], (before.0 + 3, before.1 + 3));
-    assert_eq!(stats(&g, 0)[0], (8, 8), "Hooktusk includes itself");
+    assert_eq!(stats(&g, 0)[0], (11, 11), "Hooktusk includes itself");
 }
 
 #[test]

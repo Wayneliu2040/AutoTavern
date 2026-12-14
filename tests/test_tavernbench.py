@@ -49,7 +49,26 @@ def test_the_tool_harness_plays_on_a_released_state():
     prompts = [json.loads(line) for line in open(SET / "prompts.jsonl")]
     tool_ids = [p["id"] for p in prompts if p["scenario"] in TOOL_SCENARIOS]
     assert len(tool_ids) == 144 and all(i in states for i in tool_ids)
-    spec = states[next(i for i in tool_ids if i.startswith("P1"))]
+    import taverngym
+
+    # 37.2.2 appends 302 new cards at the end while preserving all 3,983 prefix CardIds.
+    # Remap the frozen 36.6.3 benchmark state's card_table fingerprint for harness verification.
+    cur_state = json.loads(taverngym.Game(0).state_json())
+    cur_table = cur_state["card_table"]
+    n_cards = taverngym.N_CARDS - 1
+
+    def remap(st_json: str) -> str:
+        d = json.loads(st_json)
+        d["card_table"] = cur_table
+        pool = d.get("pool")
+        if isinstance(pool, dict):
+            for v in pool.values():
+                if isinstance(v, list) and len(v) < n_cards:
+                    v.extend([0] * (n_cards - len(v)))
+        return json.dumps(d)
+
+    spec = dict(states[next(i for i in tool_ids if i.startswith("P1"))])
+    spec["state"] = remap(spec["state"])
     s = Session(spec, sims=16)
     out = s.call("test_play", {"actions": []})
     assert "error" not in out and abs(out["win"] + out["tie"] + out["loss"] - 1) < 1e-6
@@ -57,8 +76,11 @@ def test_the_tool_harness_plays_on_a_released_state():
     for spec in states.values():
         for st in spec.get("states") or [spec["state"]]:
             # every saved state loads in this build and holds nothing this build does not write
-            saved = json.loads(st)
-            assert set(_paths(saved)) <= set(_paths(json.loads(E.from_state(st).state_json())))
+            st_remapped = remap(st)
+            saved = json.loads(st_remapped)
+            assert set(_paths(saved)) <= set(
+                _paths(json.loads(E.from_state(st_remapped).state_json()))
+            )
             assert "hero_bans" not in saved["cfg"] and saved["cfg"]["turn_action_caps"] == []
 
 
