@@ -60,6 +60,7 @@ fn hero_fits_from(
         .any(|(h, r)| *h == id && lobby.intersects(*r))
         && !(aberrations && yshaarj && YSHAARJ_HERO_BANS.contains(&id))
         && !cfg.hero_bans.iter().any(|b| b == id)
+        && (cfg.timewarp_enabled || id != "BG37_HERO_301")
         && (!cfg.hero_type_filter || c.assoc.is_none() || c.assoc.intersects(lobby))
         && (c.lobby_req.is_none() || c.lobby_req.intersects(lobby))
 }
@@ -72,7 +73,24 @@ pub const PARADOX_VARIANTS: [&str; 5] = [
     "BG36_360t6",
     "BG36_360t9",
 ];
-pub const DEITIES: [&str; 2] = ["BGFYM_000", "BGFYM_011"];
+pub const DEITIES: [&str; 3] = ["BGFYM_000", "BGFYM_009", "BGFYM_011"];
+
+/// Whether `card` (normal or golden) is one of the Aberration Deities (C'Thun, N'Zoth, Y'Shaarj).
+pub fn is_deity_card(card: CardId) -> bool {
+    let n = db().normal_of(card);
+    n == crate::cardid!("BGFYM_000")
+        || n == crate::cardid!("BGFYM_009")
+        || n == crate::cardid!("BGFYM_011")
+}
+
+/// Per-Deity awakening death threshold (37.2.2: N'Zoth = 3, C'Thun & Y'Shaarj = 4 / cfg default).
+pub fn deity_threshold_for(card: CardId, default_thr: u32) -> u32 {
+    if db().normal_of(card) == crate::cardid!("BGFYM_009") {
+        3
+    } else {
+        default_thr
+    }
+}
 
 impl Game {
     /// The heroes of the hero pool that belong in this lobby (`hero_fits`): the same set
@@ -397,6 +415,7 @@ impl Game {
         pl.stats.tavern_spells_cast_turn = 0;
         pl.stats.cards_played_turn = 0;
         pl.stats.minions_played_turn = 0;
+        pl.stats.minions_bought_turn = 0;
         pl.stats.spellcraft_cast_turn = 0;
         pl.stats.elementals_played_turn = 0;
         pl.stats.battlecries_turn = 0;

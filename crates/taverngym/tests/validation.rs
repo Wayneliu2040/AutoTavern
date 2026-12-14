@@ -152,8 +152,8 @@ fn t20_yshaarj_lobby_bans() {
         "BG25_HERO_103",
         "TB_BaconShop_HERO_93",
     ];
-    let (mut yshaarj, mut cthun) = (0, 0);
-    for seed in 0..60 {
+    let (mut yshaarj, mut cthun, mut nzoth) = (0, 0, 0);
+    for seed in 0..90 {
         let g = Game::new(seed, cfg.clone());
         let deity = g.players[0].deity.as_ref().unwrap().card;
         let offered: Vec<String> = g
@@ -179,6 +179,8 @@ fn t20_yshaarj_lobby_bans() {
             );
             assert!(paradox.tier < 5, "seed {seed}: {}", paradox.id);
             assert!(!["BG36_360t4", "BG36_360t9"].contains(&paradox.id.as_str()));
+        } else if deity == cid("BGFYM_009") {
+            nzoth += 1;
         } else {
             cthun += 1;
         }
@@ -187,7 +189,7 @@ fn t20_yshaarj_lobby_bans() {
             assert_ne!(paradox.id, "BG36_360t4", "seed {seed}");
         }
     }
-    assert!(yshaarj > 5 && cthun > 5);
+    assert!(yshaarj > 5 && cthun > 5 && nzoth > 5);
     // Without a ban every form can be the lobby's.
     let mut seen = std::collections::BTreeSet::new();
     for seed in 0..200 {
@@ -368,7 +370,7 @@ fn timewarp_offer_follows_the_official_rules() {
             assert_eq!(minions, 3);
             let powers = offer
                 .iter()
-                .filter(|o| db().get(o.0.card()).id.starts_with("BG34_HeroPowerSpell_"))
+                .filter(|o| db().get(o.0.card()).id.contains("_HeroPowerSpell_"))
                 .count();
             assert_eq!(powers, usize::from(!major), "seed {seed} major {major}");
             // Two of the three minions are tied to the most common type (the warband is

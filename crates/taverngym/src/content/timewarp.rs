@@ -23,7 +23,7 @@ const INVESTMENT: &str = "BG34_Treasure_300";
 
 /// Timewarp "Power of X" spells (a second Hero Power; Minor Timewarp only).
 fn is_power(d: &CardDef) -> bool {
-    d.id.starts_with("BG34_HeroPowerSpell_")
+    d.id.contains("_HeroPowerSpell_")
 }
 
 /// Card-specific offer conditions (Developer Insight).
@@ -246,9 +246,11 @@ pub fn offer(c: &mut Ctx, side: Side, major: bool) -> Vec<(Item, i32)> {
     let mut shapes = [(3usize, 0usize), (2, 1), (1, 2)];
     c.g.rng.shuffle(&mut shapes);
     let mut best: Vec<&CardDef> = vec![];
-    let needs_power = experimental && !major && cands.iter().any(|d| is_power(d));
+    let has_cheap_power = !major && cands.iter().any(|d| is_power(d) && d.cost <= 1);
+    let has_dear_power = !major && cands.iter().any(|d| is_power(d) && d.cost > 1);
+    let needs_power = has_cheap_power || has_dear_power;
     for (m1, s1) in shapes {
-        if needs_power && s1 == 0 {
+        if needs_power && !((s1 > 0 && has_cheap_power) || (2 - s1 > 0 && has_dear_power)) {
             continue;
         }
         if cheap_lead > m1 || lead.len() - cheap_lead > 3 - m1 {
@@ -367,18 +369,34 @@ fn bought_inner(c: &mut Ctx, side: Side, item: Item) {
     let card = item.card();
     let name = &db().get(card).name;
     c.g.log(|| format!("p{p} takes {name} from the Timewarp"));
-    if !matches!(item, Item::Minion(_))
+    // Eternus (BG37_HERO_301p): Turn 1 Major Timewarp purchases are locked in hand until
+    // 45 Gold is spent, including spells that would normally cast on buy.
+    let eternus = crate::cardid!("BG37_HERO_301p");
+    let eternus_lock = c.g.turn == 1 && c.g.players[p].has_power_id(eternus);
+    if !eternus_lock
+        && !matches!(item, Item::Minion(_))
         && script(card).is_some_and(|s| s.has_flag(flag::CAST_ON_BUY))
     {
         c.cast_spell(side, card, 0, 0, 0);
         return;
     }
-    if c.g.cfg.experimental_mode {
-        c.add_timewarp_purchase(side, item);
-    } else if c.g.players[p].hand.len() >= c.g.cfg.hand_size {
+    let hid = if c.g.cfg.experimental_mode {
+        c.add_timewarp_purchase(side, item)
+    } else if !eternus_lock && c.g.players[p].hand.len() >= c.g.cfg.hand_size {
         c.g.players[p].hand_queue.push(item);
+        None
     } else {
-        c.add_to_hand(side, item);
+        c.add_to_hand(side, item)
+    };
+    if eternus_lock {
+        let left = (45 - c.power_counter(side, eternus)).max(0);
+        if left > 0 {
+            if let Some(hid) = hid {
+                super::hold_in_hand(c, side, hid, left);
+            } else if let Some(h) = c.power_mut(side, eternus) {
+                h.memory.push(card);
+            }
+        }
     }
 }
 

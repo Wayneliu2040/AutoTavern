@@ -628,6 +628,9 @@ pub struct PlayerStats {
     /// Cards played this turn (reset at turn start).
     pub cards_played_turn: i32,
     pub minions_played_turn: i32,
+    /// Minions bought from the Tavern this turn (Vanessa the Ringleader).
+    #[serde(default)]
+    pub minions_bought_turn: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

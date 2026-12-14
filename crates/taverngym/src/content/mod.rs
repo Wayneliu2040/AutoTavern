@@ -670,7 +670,7 @@ pub fn aimed_at_me(c: &Ctx, me: Me, e: &Event) -> bool {
 /// Hold the hand card `hid`: locked until its own condition lets go of it
 /// (`HandCard::held`, `release_ready_held`) - `gold` more Gold spent, or with 0 the Tavern
 /// reaching its Tier.
-fn hold_in_hand(c: &mut Ctx, side: Side, hid: EntityId, gold: i32) -> bool {
+pub(crate) fn hold_in_hand(c: &mut Ctx, side: Side, hid: EntityId, gold: i32) -> bool {
     let card = c
         .player(side)
         .and_then(|p| p.hand.iter_mut().find(|h| h.hid == hid));
@@ -718,7 +718,7 @@ pub fn release_ready_held(c: &mut Ctx, side: Side, spent: i32) {
         for hp in pl.powers.iter_mut().filter(|h| {
             matches!(
                 db().get(h.card).id.as_str(),
-                "BG22_HERO_201p" | "BG27_HERO_801p2"
+                "BG22_HERO_201p" | "BG27_HERO_801p2" | "BG37_HERO_301p"
             )
         }) {
             if let Some(i) = hp.memory.iter().position(|x| *x == card) {

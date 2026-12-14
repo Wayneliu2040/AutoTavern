@@ -10654,21 +10654,24 @@ fn tasty_lobster_improvement_from_combat_is_kept_for_the_game() {
     // The Lobster's growth is the player's for the whole game, and Deathrattles triggered in combat count towards it.
     let mut g = game(9801);
     g.cfg.triple_copies = 99;
-    // Three Lobsters and a sturdy Hyena (its Rally summons a fourth); every other seat has
-    // one minion that kills them all.
+    // Three Taunt Lobsters and a sturdy Hyena (its Rally summons a fourth); every other seat
+    // has one minion strong enough to kill all four Lobsters and the Hyena after its one attack.
     set_board(
         &mut g,
         0,
         &["BG36_202", "BG36_202", "BG36_202_G", "BG36_210"],
     );
+    for i in 0..3 {
+        g.players[0].board[i].give(Kw::TAUNT);
+    }
     {
         let m = &mut g.players[0].board[3];
-        (m.atk, m.hp, m.max_hp) = (1, 400, 400);
+        (m.atk, m.hp, m.max_hp) = (1, 500, 500);
     }
     for p in 1..8 {
         set_board(&mut g, p, &["BG36_345"]);
         let m = &mut g.players[p].board[0];
-        (m.atk, m.hp, m.max_hp) = (30, 60, 60);
+        (m.atk, m.hp, m.max_hp) = (350, 600, 600);
     }
     end_turn_all(&mut g);
     assert_eq!(g.turn, 2);
@@ -13648,10 +13651,17 @@ fn boon_of_light_does_not_target_a_divine_shield() {
     let tavern: Vec<_> = g.players[0]
         .shop
         .iter()
-        .filter(|s| s.item.as_minion().is_some())
+        .filter(|s| s.item.as_minion().is_some_and(|m| !m.has(Kw::DIVINE_SHIELD)))
+        .map(|s| s.sid)
+        .collect();
+    let tavern_shielded: Vec<_> = g.players[0]
+        .shop
+        .iter()
+        .filter(|s| s.item.as_minion().is_some_and(|m| m.has(Kw::DIVINE_SHIELD)))
         .map(|s| s.sid)
         .collect();
     assert!(!tavern.is_empty() && tavern.iter().all(|t| options.contains(t)));
+    assert!(tavern_shielded.iter().all(|t| !options.contains(t)));
 }
 
 #[test]
@@ -14261,4 +14271,458 @@ fn elemental_invocation_tag_and_bonus_keyword_gained_event_hook() {
     assert!(g.players[0].board[0].mission_done);
     assert_eq!(g.players[0].hand.len(), 1);
     assert_eq!(g.players[0].hand[0].item.card(), cid("BG26_175"));
+}
+
+#[test]
+fn vanessa_hero_power_scales_discover_tier_with_minions_bought_this_turn() {
+    use taverngym::script::{Shown, script};
+
+    let cfg = RulesConfig {
+        guaranteed_heroes: vec!["BG37_HERO_300".into()],
+        lobby_types: vec!["PIRATE".into()],
+        ..RulesConfig::default()
+    };
+    let mut g = Game::new(9601, cfg);
+    let mut vanessa_seat = None;
+    for p in 0..g.players.len() {
+        let pick = match g.players[p].pending.last() {
+            Some(Pending::HeroSelect { options }) => options
+                .iter()
+                .position(|&h| h == cid("BG37_HERO_300"))
+                .inspect(|_| vanessa_seat = Some(p))
+                .unwrap_or(0),
+            _ => 0,
+        };
+        g.apply(p, Action::Choose(pick)).unwrap();
+    }
+    let p = vanessa_seat.expect("BG37_HERO_300 must be offered in Pirate lobby");
+    assert_eq!(g.players[p].powers[0].card, cid("BG37_HERO_300p"));
+    g.players[p].pending.clear();
+
+    let shown_tier = |g: &mut Game| -> i32 {
+        let hp = cid("BG37_HERO_300p");
+        let f = script(hp).unwrap().shown.unwrap();
+        g.with_recruit(p, |c| {
+            f(
+                c,
+                &Shown {
+                    side: 0,
+                    card: hp,
+                    golden: false,
+                    minion: None,
+                    data: 0,
+                },
+            )[0]
+        })
+    };
+
+    assert_eq!(shown_tier(&mut g), 1);
+
+    // Put a Tavern spell + 2 minions into the shop and buy them.
+    g.players[p].gold = 20;
+    g.players[p].shop.clear();
+    let m1 = minion(&mut g, p, "BG36_345");
+    let m2 = minion(&mut g, p, "BG36_345");
+    let s1 = taverngym::state::Item::spell(cid("BG28_897"));
+    let sid0 = g.alloc_eid();
+    let sid1 = g.alloc_eid();
+    let sid2 = g.alloc_eid();
+    g.players[p]
+        .shop
+        .push(taverngym::state::ShopSlot::new(sid0, s1));
+    g.players[p]
+        .shop
+        .push(taverngym::state::ShopSlot::new(sid1, taverngym::state::Item::Minion(m1)));
+    g.players[p]
+        .shop
+        .push(taverngym::state::ShopSlot::new(sid2, taverngym::state::Item::Minion(m2)));
+
+    // Buying a Tavern spell must NOT improve Vanessa's Hero Power.
+    g.apply(p, Action::Buy(0)).unwrap();
+    assert_eq!(g.players[p].stats.minions_bought_turn, 0);
+    assert_eq!(shown_tier(&mut g), 1);
+
+    // Buying 2 minions raises Discover tier to 1 + 2 = 3.
+    g.apply(p, Action::Buy(0)).unwrap();
+    g.apply(p, Action::Buy(0)).unwrap();
+    assert_eq!(g.players[p].stats.minions_bought_turn, 2);
+    assert_eq!(shown_tier(&mut g), 3);
+
+    g.apply(p, Action::HeroPower(0)).unwrap();
+    match g.players[p].pending.last() {
+        Some(Pending::Discover { options, .. }) => {
+            assert_eq!(options.len(), 3);
+            for opt in options {
+                assert_eq!(db().get(opt.card()).tier, 3, "expected Tier 3 discover");
+            }
+        }
+        other => panic!("expected Discover pending, got {other:?}"),
+    }
+    let hand_before = g.players[p].hand.len();
+    g.apply(p, Action::Choose(0)).unwrap();
+    assert_eq!(g.players[p].hand.len(), hand_before + 1);
+    assert_eq!(db().get(g.players[p].hand.last().unwrap().item.card()).tier, 3);
+
+    // Buying 7 minions caps Discover tier at max_regular_tier (6).
+    g.players[p].stats.minions_bought_turn = 7;
+    g.players[p].powers[0].uses_turn = 0;
+    assert_eq!(shown_tier(&mut g), 6);
+    g.apply(p, Action::HeroPower(0)).unwrap();
+    match g.players[p].pending.last() {
+        Some(Pending::Discover { options, .. }) => {
+            assert!(!options.is_empty());
+            for opt in options {
+                assert_eq!(db().get(opt.card()).tier, 6, "expected Tier 6 cap");
+            }
+        }
+        other => panic!("expected Tier 6 Discover, got {other:?}"),
+    }
+    g.apply(p, Action::Choose(0)).unwrap();
+
+    // Advancing to Turn 2 resets minions_bought_turn to 0 (Tier 1).
+    for seat in 0..g.players.len() {
+        g.players[seat].pending.clear();
+        if !g.players[seat].ended_turn {
+            g.end_turn(seat).unwrap();
+        }
+    }
+    assert_eq!(g.turn, 2);
+    assert_eq!(g.players[p].stats.minions_bought_turn, 0);
+    assert_eq!(shown_tier(&mut g), 1);
+}
+
+#[test]
+fn eternus_skips_turn_one_for_major_timewarp_and_unlocks_at_45_gold() {
+    use taverngym::actions::{A_END, A_FREEZE};
+    use taverngym::script::{Shown, script};
+
+    // 1. Eternus Turn 1 opens Major Timewarp, skips Turn 1, and locks bought cards for 45 Gold.
+    let cfg = RulesConfig {
+        timewarp_enabled: true,
+        guaranteed_heroes: vec!["BG37_HERO_301".into()],
+        ..RulesConfig::default()
+    };
+    let mut g = Game::new(9610, cfg);
+    let mut eternus_seat = None;
+    for p in 0..g.players.len() {
+        let pick = match g.players[p].pending.last() {
+            Some(Pending::HeroSelect { options }) => options
+                .iter()
+                .position(|&h| h == cid("BG37_HERO_301"))
+                .inspect(|_| eternus_seat = Some(p))
+                .unwrap_or(0),
+            _ => 0,
+        };
+        g.apply(p, Action::Choose(pick)).unwrap();
+    }
+    let p = eternus_seat.expect("BG37_HERO_301 must be offered when timewarp_enabled");
+    assert_eq!(g.turn, 1);
+    assert_eq!(g.players[p].gold, 0);
+    assert!(g.players[p].skipping);
+
+    // Must open a Major Timewarp pending choice with 2 Chronum.
+    let buy_idx = match g.players[p].pending.last() {
+        Some(Pending::Timewarp {
+            options,
+            chronum,
+            major,
+        }) => {
+            assert!(*major, "Eternus Turn 1 must be a Major Timewarp");
+            assert_eq!(*chronum, 2);
+            assert!(!options.is_empty());
+            options
+                .iter()
+                .position(|o| o.1 <= *chronum)
+                .expect("at least one affordable Major Timewarp card")
+        }
+        other => panic!("expected Major Timewarp on Turn 1, got {other:?}"),
+    };
+    g.apply(p, Action::Choose(buy_idx)).unwrap();
+    // Leave Timewarp if any Chronum remains.
+    while let Some(Pending::Timewarp { options, .. }) = g.players[p].pending.last() {
+        let leave = options.len();
+        g.apply(p, Action::Choose(leave)).unwrap();
+    }
+
+    // Bought card must sit locked in hand with held_gold == 45.
+    assert!(!g.players[p].hand.is_empty());
+    for h in &g.players[p].hand {
+        assert!(h.held, "Eternus Turn 1 purchase must be held");
+        assert_eq!(h.held_gold, 45);
+        assert_eq!(h.locked, 1);
+    }
+
+    // Turn 1 is skipped: only EndTurn and Freeze may be legal.
+    let mask = g.legal_mask(p);
+    for (idx, &ok) in mask.iter().enumerate() {
+        if ok {
+            assert!(
+                idx == A_END || idx == A_FREEZE,
+                "unexpected legal action {idx} during Eternus skipped Turn 1"
+            );
+        }
+    }
+
+    // Finish Turn 1 for all seats -> Turn 2 begins normally.
+    for seat in 0..g.players.len() {
+        while g.needs_action(seat) {
+            taverngym::bot::play_turn(&mut g, seat);
+        }
+        if g.turn > 1 {
+            break;
+        }
+    }
+    assert_eq!(g.turn, 2);
+    assert!(!g.players[p].skipping);
+    assert!(g.players[p].gold >= 4);
+    assert!(g.players[p].hand.iter().all(|h| h.held && h.held_gold == 45));
+
+    let shown_left = |g: &mut Game| -> Vec<i32> {
+        let hp = cid("BG37_HERO_301p");
+        let f = script(hp).unwrap().shown.unwrap();
+        g.with_recruit(p, |c| {
+            f(
+                c,
+                &Shown {
+                    side: 0,
+                    card: hp,
+                    golden: false,
+                    minion: None,
+                    data: 0,
+                },
+            )
+        })
+    };
+    assert_eq!(shown_left(&mut g), vec![45, 45]);
+
+    // Spend 44 regular Gold -> still locked (1 left).
+    g.with_recruit(p, |c| {
+        c.gain_gold(0, 44);
+        c.spend_gold(0, 44);
+    });
+    assert_eq!(shown_left(&mut g), vec![45, 1]);
+    assert!(g.players[p].hand.iter().all(|h| h.held && h.held_gold == 1 && h.locked == 1));
+
+    // Spend 1 more Gold (45 total) -> unlocked!
+    g.with_recruit(p, |c| {
+        c.gain_gold(0, 1);
+        c.spend_gold(0, 1);
+    });
+    assert_eq!(shown_left(&mut g), vec![45, 0]);
+    assert!(g.players[p].hand.iter().all(|h| !h.held && h.held_gold == 0 && h.locked == 0));
+
+    // 2. When timewarp_enabled == false, BG37_HERO_301 is excluded from normal hero offers.
+    for seed in 0..40 {
+        let g_no_tw = Game::new(
+            seed,
+            RulesConfig {
+                timewarp_enabled: false,
+                ..RulesConfig::default()
+            },
+        );
+        for pl in &g_no_tw.players {
+            if let Some(Pending::HeroSelect { options }) = pl.pending.last() {
+                assert!(
+                    !options.contains(&cid("BG37_HERO_301")),
+                    "Eternus should be banned when timewarp_enabled=false (seed {seed})"
+                );
+            }
+        }
+    }
+
+    // 3. Full 8-player bot game with both Vanessa and Eternus guaranteed finishes cleanly.
+    let mut full = Game::new(
+        9611,
+        RulesConfig {
+            timewarp_enabled: true,
+            guaranteed_heroes: vec!["BG37_HERO_300".into(), "BG37_HERO_301".into()],
+            lobby_types: vec!["PIRATE".into()],
+            ..RulesConfig::default()
+        },
+    );
+    for seat in 0..full.players.len() {
+        let pick = match full.players[seat].pending.last() {
+            Some(Pending::HeroSelect { options }) => options
+                .iter()
+                .position(|&h| h == cid("BG37_HERO_300") || h == cid("BG37_HERO_301"))
+                .unwrap_or(0),
+            _ => 0,
+        };
+        full.apply(seat, Action::Choose(pick)).unwrap();
+    }
+    let mut steps = 0;
+    while !full.is_over() && steps < 5000 {
+        for seat in 0..full.players.len() {
+            if full.needs_action(seat) {
+                taverngym::bot::play_turn(&mut full, seat);
+                steps += 1;
+            }
+        }
+    }
+    assert!(full.is_over(), "full 8-player game with Eternus & Vanessa did not finish");
+    let mut placements: Vec<u8> = full.players.iter().map(|pl| pl.placement).collect();
+    placements.sort();
+    assert_eq!(placements, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+}
+
+#[test]
+fn old_gods_independent_death_counts_and_last_death_position_summon() {
+    use taverngym::state::DeityState;
+    use taverngym::types::Kw;
+
+    // Part A: N'Zoth (BGFYM_009) awakens after 3 non-Deity Aberration deaths at the EXACT
+    // slot of the 3rd dead Aberration, returns to sleep on Deathrattle without disturbing
+    // other counters, and reawakens after 3 more non-Deity Aberration deaths.
+    let mut g = game(9620);
+    g.players[0].deity = Some(DeityState {
+        card: cid("BGFYM_009"),
+        atk: 12,
+        hp: 12,
+        golden: false,
+        reborn: false,
+    });
+    g.players[1].deity = Some(DeityState {
+        card: cid("BGFYM_000"), // C'Thun (threshold 4)
+        atk: 10,
+        hp: 10,
+        golden: false,
+        reborn: false,
+    });
+
+    // Side 0: [NonAb(0), Ab(1), NonAb(2), Ab(3), Ab(4), CryptCrawler(5)]
+    // Side 1: [Ab(0), NonAb(1), Ab(2), Ab(3)]
+    let make_m = |g: &mut Game, p: usize, id: &str, a: i32, h: i32| {
+        let mut m = minion(g, p, id);
+        m.set_stats(a, h);
+        m
+    };
+    let s0 = vec![
+        make_m(&mut g, 0, "BG36_345", 5, 50), // 0: Non-Aberration anchor
+        make_m(&mut g, 0, "BG36_098", 1, 1),  // 1: Aberration #1 (will die 3rd -> slot 1!)
+        make_m(&mut g, 0, "BG36_345", 5, 50), // 2: Non-Aberration anchor
+        make_m(&mut g, 0, "BG36_098", 1, 1),  // 3: Aberration #2
+        make_m(&mut g, 0, "BG36_098", 1, 1),  // 4: Aberration #3
+        make_m(&mut g, 0, "BG37_042", 2, 50), // 5: Crypt Crawler (Mission death counter)
+    ];
+    let s1 = vec![
+        make_m(&mut g, 1, "BG36_098", 1, 1),  // 0: Aberration #1
+        make_m(&mut g, 1, "BG36_345", 5, 50), // 1: Non-Aberration survivor
+        make_m(&mut g, 1, "BG36_098", 1, 1),  // 2: Aberration #2
+        make_m(&mut g, 1, "BG36_098", 1, 1),  // 3: Aberration #3
+    ];
+    let mut ctx = taverngym::engine::Ctx::new(&mut g, [s0, s1], [Some(0), Some(1)], true);
+
+    // Kill 2 Aberrations on Side 0 (indices 3 and 4) and 3 Aberrations on Side 1.
+    ctx.boards[0][3].hp = 0;
+    ctx.boards[0][4].hp = 0;
+    ctx.boards[1][0].hp = 0;
+    ctx.boards[1][2].hp = 0;
+    ctx.boards[1][3].hp = 0;
+    ctx.resolve_deaths();
+
+    // Neither Deity should have awakened yet: Side 0 has 2/3, Side 1 (C'Thun) has 3/4.
+    assert!(!ctx.cs[0].deity_awakened);
+    assert_eq!(ctx.cs[0].deity_deaths, 2);
+    assert!(!ctx.cs[1].deity_awakened);
+    assert_eq!(ctx.cs[1].deity_deaths, 3);
+    // Crypt Crawler on Side 0 tracked its own 2 friendly deaths independently.
+    assert_eq!(ctx.boards[0][3].mission_progress, 2);
+
+    // Now kill Side 0's Aberration at index 1 (between NonAb0 and NonAb2) -> 3rd death!
+    ctx.boards[0][1].hp = 0;
+    ctx.resolve_deaths();
+    assert!(ctx.cs[0].deity_awakened);
+    assert_eq!(ctx.cstats[0].deity_wakes, 1);
+    assert_eq!(
+        ctx.boards[0][1].card,
+        cid("BGFYM_009"),
+        "N'Zoth must summon at index 1 (last dead Aberration slot), not rightmost"
+    );
+    assert!(ctx.boards[0][1].has(Kw::TAUNT));
+    assert_eq!((ctx.boards[0][1].atk, ctx.boards[0][1].hp), (12, 12));
+    // Side 1 C'Thun is still sleeping at 3/4 (no cross-side contamination).
+    assert!(!ctx.cs[1].deity_awakened);
+    assert_eq!(ctx.cs[1].deity_deaths, 3);
+
+    // Kill N'Zoth itself: Deathrattle returns it to sleep; N'Zoth's death must NOT count
+    // toward aberration_deaths or deity_deaths ("except Deities").
+    ctx.boards[0][1].hp = 0;
+    ctx.resolve_deaths();
+    assert!(!ctx.cs[0].deity_awakened, "N'Zoth Deathrattle returns to sleep");
+    assert_eq!(ctx.cs[0].deity_deaths, 0, "N'Zoth death resets deity_deaths to 0");
+    assert_eq!(
+        ctx.cs[0].aberration_deaths, 3,
+        "N'Zoth's own death must not increment aberration_deaths"
+    );
+    assert_eq!(
+        ctx.boards[0][2].mission_progress, 4,
+        "Crypt Crawler counts all 4 friendly deaths independently"
+    );
+
+    // Add 3 more Aberrations on Side 0 (with one at index 0) and kill them -> N'Zoth reawakens at index 0!
+    for _ in 0..3 {
+        let mut ab = ctx.new_minion(0, cid("BG36_098"));
+        ab.set_stats(1, 1);
+        ctx.boards[0].insert(0, ab);
+    }
+    ctx.boards[0][2].hp = 0;
+    ctx.boards[0][1].hp = 0;
+    ctx.resolve_deaths();
+    assert!(!ctx.cs[0].deity_awakened);
+    assert_eq!(ctx.cs[0].deity_deaths, 2);
+    // Kill the 3rd new Aberration at index 0 -> N'Zoth reawakens at slot 0!
+    ctx.boards[0][0].hp = 0;
+    ctx.resolve_deaths();
+    assert!(ctx.cs[0].deity_awakened);
+    assert_eq!(ctx.cstats[0].deity_wakes, 2);
+    assert_eq!(ctx.boards[0][0].card, cid("BGFYM_009"));
+
+    // Part B: Kill a 4th Aberration on Side 1 at index 0 -> C'Thun awakens at index 0 and
+    // splits its 10/10 stats to the surviving Non-Aberration!
+    let mut ab4 = ctx.new_minion(1, cid("BG36_098"));
+    ab4.set_stats(1, 1);
+    ctx.boards[1].insert(0, ab4);
+    ctx.boards[1][0].hp = 0;
+    ctx.resolve_deaths();
+    assert!(ctx.cs[1].deity_awakened);
+    assert_eq!(ctx.boards[1][0].card, cid("BGFYM_000"));
+    assert_eq!((ctx.boards[1][1].atk, ctx.boards[1][1].hp), (15, 60));
+
+    // Part C: Full-board 7-minion boundary with Y'Shaarj (BGFYM_011, threshold 4):
+    // When board refills to 7 via Reborn on the 4th Aberration death, Y'Shaarj waits in
+    // SpaceReq::Deity and awakens at the exact slot freed by the next friendly death.
+    let mut g2 = game(9621);
+    g2.players[0].deity = Some(DeityState {
+        card: cid("BGFYM_011"),
+        atk: 8,
+        hp: 8,
+        golden: false,
+        reborn: false,
+    });
+    let mut full_board = Vec::new();
+    for i in 0..7 {
+        let mut m = minion(&mut g2, 0, if i == 3 { "BG36_098" } else { "BG36_345" });
+        m.set_stats(2, 20);
+        if i == 3 {
+            m.give(Kw::REBORN); // Reborn refills the 7th slot immediately!
+        }
+        full_board.push(m);
+    }
+    let foe = vec![minion(&mut g2, 1, "BG36_345")];
+    let mut ctx2 =
+        taverngym::engine::Ctx::new(&mut g2, [full_board, foe], [Some(0), Some(1)], true);
+    ctx2.cs[0].deity_deaths = 3;
+    // 4th Aberration dies at index 3, Reborn keeps board at 7 -> Y'Shaarj waits.
+    ctx2.boards[0][3].hp = 0;
+    ctx2.resolve_deaths();
+    assert_eq!(ctx2.boards[0].len(), 7);
+    assert!(ctx2.cs[0].deity_awakened);
+    assert!(!ctx2.cs[0].waiting.is_empty());
+    // Now kill the minion at index 2 (no Reborn) -> frees index 2 -> Y'Shaarj summons at index 2!
+    ctx2.boards[0][2].hp = 0;
+    ctx2.resolve_deaths();
+    assert_eq!(ctx2.boards[0].len(), 7);
+    assert!(ctx2.cs[0].waiting.is_empty());
+    assert_eq!(ctx2.boards[0][2].card, cid("BGFYM_011"));
+    assert_eq!((ctx2.boards[0][2].atk, ctx2.boards[0][2].hp), (8, 8));
 }

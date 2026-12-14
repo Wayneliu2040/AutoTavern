@@ -67,6 +67,66 @@ fn passive(s: Script) -> Script {
 
 pub fn scripts() -> Vec<(&'static str, Script)> {
     vec![
+        // Vanessa the Ringleader (37.2.2): Discover a Tier 1 minion. (Improved by each minion
+        // you've bought this turn!)
+        (
+            "BG37_HERO_300p",
+            Script {
+                hero_power: Some(|c, me, _| {
+                    let bought = c
+                        .player_ref(me.side)
+                        .map_or(0, |p| p.stats.minions_bought_turn);
+                    let tier = (1 + bought).clamp(1, c.g.cfg.max_regular_tier as i32) as u8;
+                    c.discover_minion(me.side, me.card, 3, |d| d.tier == tier);
+                }),
+                // "Discover a Tier 1 minion. (Improved by each minion you've bought this turn!)"
+                shown: Some(|c, sh| {
+                    let bought = c
+                        .player_ref(sh.side)
+                        .map_or(0, |p| p.stats.minions_bought_turn);
+                    let tier = (1 + bought).clamp(1, c.g.cfg.max_regular_tier as i32);
+                    vec![tier]
+                }),
+                ..E
+            },
+        ),
+        // Eternus (37.2.2): Skip your first turn to visit the Major Timewarp instead. Lock cards
+        // you buy until you spend 45 Gold. (45 left!)
+        (
+            "BG37_HERO_301p",
+            passive(Script {
+                start_of_turn: Some(|c, me| {
+                    if c.g.turn == 1 {
+                        if let Some(p) = c.player(me.side) {
+                            p.gold = 0;
+                            p.skipping = true;
+                        }
+                        super::timewarp::open(c, me.side, true);
+                    }
+                }),
+                on_event: Some(|c, me, e| {
+                    let Event::GoldSpent { side, amount } = e else {
+                        return;
+                    };
+                    if *side != me.side {
+                        return;
+                    }
+                    let Some(h) = c.power_mut(me.side, me.card) else {
+                        return;
+                    };
+                    h.counter = h.counter.saturating_add(*amount).min(45);
+                    if h.counter >= 45 {
+                        let got = std::mem::take(&mut h.memory);
+                        for x in got {
+                            super::release_held(c, me.side, x);
+                        }
+                    }
+                }),
+                listens: ev::GOLD_SPENT,
+                shown: Some(|c, sh| vec![45, super::heroes::shown_left(c, sh, 45)]),
+                ..E
+            }),
+        ),
         // Thorim: at the start of the game, Discover a Tier 7 minion to get after you spend 60
         // Gold. It sits in the hand, locked, until then (`after_discover`, `release_held`);
         // memory = the card still held.

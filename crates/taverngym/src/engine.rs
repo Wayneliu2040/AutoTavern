@@ -378,8 +378,8 @@ pub enum SpaceReq {
     /// to its right (so right of what its own Deathrattle summoned there), at the far right
     /// if it had none, else at the index it had.
     InPlace(Minion, EntityId, usize),
-    /// An awakening deity (runs its "after this awakens" effect once summoned).
-    Deity(Minion),
+    /// An awakening deity with its target board slot (runs its "after this awakens" effect).
+    Deity(Minion, usize),
     /// A hand card summoned "for this combat only".
     FromHand(EntityId),
     /// The highest-Attack hand minion of a type, chosen when space appears (Diremuck Forager).
@@ -401,7 +401,14 @@ pub enum SpaceReq {
 pub struct SideState {
     pub deaths: u32,
     pub aberration_deaths: u32,
+    /// Independent death counter for the active sleeping Deity (excludes Deity deaths themselves
+    /// and resets to 0 when N'Zoth returns to sleep, without disturbing `aberration_deaths`).
+    pub deity_deaths: u32,
     pub deity_awakened: bool,
+    /// Board slot where the most recent friendly minion (or non-Deity Aberration) died, adjusted
+    /// for Deathrattle/Reborn summons in that death batch.
+    pub last_death_pos: Option<usize>,
+    pub last_aberration_death_pos: Option<usize>,
     /// The minion whose attack turn is (or was last) running: summons left of it wait for the next
     /// round.
     pub last_attacker: EntityId,
@@ -2129,8 +2136,11 @@ impl<'g> Ctx<'g> {
                 let name = m.name();
                 let who = self.who(s);
                 self.g.log(|| format!("{who}'s {name} dies"));
-                if m.races.intersects(Races::ABERRATION) {
+                if m.races.intersects(Races::ABERRATION) && !crate::flow::is_deity_card(m.card) {
                     self.cs[s].aberration_deaths += 1;
+                    if !self.cs[s].deity_awakened {
+                        self.cs[s].deity_deaths += 1;
+                    }
                 }
                 self.cs[s].dead.push(DeadRecord {
                     eid: m.eid,
@@ -2249,10 +2259,18 @@ impl<'g> Ctx<'g> {
                 .collect();
             let mut back = [0usize; 2];
             for ((s, _, m), p) in dead.iter().zip(at) {
+                let slot = p + back[*s];
+                let mut reborn_added = 0usize;
                 if m.has(Kw::REBORN) {
                     let before = self.boards[*s].len();
-                    self.reborn(*s, p + back[*s], m);
-                    back[*s] += self.boards[*s].len().saturating_sub(before);
+                    self.reborn(*s, slot, m);
+                    reborn_added = self.boards[*s].len().saturating_sub(before);
+                    back[*s] += reborn_added;
+                }
+                let eff = (slot + reborn_added).min(self.boards[*s].len());
+                self.cs[*s].last_death_pos = Some(eff);
+                if m.races.intersects(Races::ABERRATION) && !crate::flow::is_deity_card(m.card) {
+                    self.cs[*s].last_aberration_death_pos = Some(eff);
                 }
             }
             // Reborn precedes Avenge. New Deathrattle/Reborn bodies do not count the
@@ -2438,13 +2456,16 @@ impl<'g> Ctx<'g> {
     }
 
     fn check_deity(&mut self, side: Side) {
-        let thr = self.g.cfg.deity_threshold;
-        if self.cs[side].deity_awakened || self.cs[side].aberration_deaths < thr {
+        if self.cs[side].deity_awakened {
             return;
         }
         let Some(d) = self.player_ref(side).and_then(|p| p.deity.clone()) else {
             return;
         };
+        let thr = crate::flow::deity_threshold_for(d.card, self.g.cfg.deity_threshold);
+        if self.cs[side].deity_deaths < thr {
+            return;
+        }
         self.cs[side].deity_awakened = true;
         self.cstats[side].deity_wakes += 1;
         let card = if d.golden {
@@ -2457,9 +2478,13 @@ impl<'g> Ctx<'g> {
         if d.reborn {
             m.give(Kw::REBORN);
         }
-        let pos = self.boards[side].len();
+        let pos = self.cs[side]
+            .last_aberration_death_pos
+            .or(self.cs[side].last_death_pos)
+            .unwrap_or(self.boards[side].len())
+            .min(self.boards[side].len());
         if self.board_full(side) {
-            self.cs[side].waiting.push(SpaceReq::Deity(m));
+            self.cs[side].waiting.push(SpaceReq::Deity(m, pos));
             return;
         }
         if let Some(e) = self.summon(side, pos, m) {
@@ -3068,17 +3093,23 @@ impl<'g> Ctx<'g> {
                             }
                         }
                     }
-                    SpaceReq::Deity(m) => {
+                    SpaceReq::Deity(m, saved_pos) => {
                         let (card, golden) = (m.card, m.golden);
-                        if let Some(e) = self.summon(s, pos, m) {
+                        let at = self.cs[s]
+                            .last_death_pos
+                            .unwrap_or(saved_pos)
+                            .min(self.boards[s].len());
+                        if let Some(e) = self.summon(s, at, m) {
                             self.cs[s].deity_eid = e;
+                            let who = self.who(s);
+                            self.g.log(|| format!("{who}'s deity awakens"));
                             let me = Me {
                                 side: s,
                                 eid: e,
                                 card,
                                 golden,
                                 opt: 0,
-                                pos,
+                                pos: at,
                                 data: 0,
                             };
                             crate::content::deity_awakened(self, me);

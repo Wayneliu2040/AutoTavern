@@ -168,7 +168,8 @@ def test_phase_1b1_card_static_and_layout():
     # 10 kind + 5 stats + 11 races + 11 assoc + 13 kw + 12 mech + 1 golden + 4 pools + 1 quest = 68
     assert cols == 68
     arr = np.frombuffer(raw, dtype="<f4").reshape(taverngym.N_CARDS, cols)
-    assert arr.shape == (4286, 68)
+    assert arr.shape == (taverngym.N_CARDS, 68)
+    assert taverngym.N_CARDS == 4288
 
     # Locate BG37_005 (Resilient) and BG37_324 (Mission) via catalog_json
     cat = json.loads(taverngym.catalog_json())
