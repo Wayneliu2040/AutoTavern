@@ -328,5 +328,61 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
+        // Timewarped Summoner (BG34_Giant_324): Spellcraft: Choose a minion. Transform all
+        // minions in the Tavern into ones of its type, keeping Tiers. (Engine grants
+        // `BG34_Giant_324t` / `BG34_Giant_324_Gt` automatically via `Ctx::give_spellcraft`.)
+        ("BG34_Giant_324", Script { ..E }),
+        ("BG34_Giant_324t", tw_summoning_spell()),
+        ("BG34_Giant_324_Gt", tw_summoning_spell()),
     ]
+}
+
+fn tw_summoning_spell() -> Script {
+    use crate::script::TargetSpec;
+    use crate::state::Item;
+    Script {
+        spell_target: TargetSpec::FriendlyOrTavern,
+        spell: Some(|c, me, t| {
+            let races = c
+                .minion(t)
+                .map(|m| m.races)
+                .or_else(|| {
+                    c.player_ref(me.side).and_then(|p| {
+                        p.shop
+                            .iter()
+                            .find(|s| s.sid == t)
+                            .and_then(|s| s.item.as_minion())
+                            .map(|m| m.races)
+                    })
+                })
+                .unwrap_or(Races::NONE);
+            if races.is_none() {
+                return;
+            }
+            let Some(p_idx) = c.player_ref(me.side).map(|p| p.id) else {
+                return;
+            };
+            let slots: Vec<(usize, u8)> = c.g.players[p_idx]
+                .shop
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| s.item.as_minion().map(|m| (i, m.tier)))
+                .collect();
+            for (idx, tier) in slots {
+                let replacement = c
+                    .draw_pool_minion(me.side, tier, tier, races)
+                    .or_else(|| c.draw_pool_minion(me.side, 1, tier, races));
+                if let Some(new_m) = replacement {
+                    let old_item = std::mem::replace(
+                        &mut c.g.players[p_idx].shop[idx].item,
+                        Item::Minion(new_m),
+                    );
+                    if let Item::Minion(old_m) = old_item {
+                        c.g.pool.return_minion(&old_m);
+                    }
+                }
+            }
+        }),
+        ..E
+    }
 }

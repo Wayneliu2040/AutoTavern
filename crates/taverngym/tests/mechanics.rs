@@ -16237,3 +16237,63 @@ fn phase_1d2_full_37_2_2_pool_zero_vanilla_audit() {
         "missing new 37.2.2 BG37_* Timewarp entries: {missing_tw_bg37:?}"
     );
 }
+
+#[test]
+fn phase_2b_timewarped_summoner_spellcraft() {
+    use taverngym::types::Races;
+    let seed = (9920u64..10100)
+        .find(|s| game(*s).lobby_races.intersects(Races::ELEMENTAL))
+        .unwrap();
+    let mut g = game(seed);
+    g.players[0].tier = 3;
+    g.with_recruit(0, |c| c.refresh_shop(0));
+    let before_tiers: Vec<u8> = g.players[0]
+        .shop
+        .iter()
+        .filter_map(|s| s.item.as_minion().map(|m| m.tier))
+        .collect();
+    assert!(!before_tiers.is_empty());
+
+    // Playing Timewarped Summoner (BG34_Giant_324) grants Spellcraft BG34_Giant_324t.
+    give(&mut g, 0, "BG34_Giant_324");
+    play_last(&mut g, 0);
+    assert!(
+        g.players[0]
+            .hand
+            .iter()
+            .any(|h| h.item.card() == cid("BG34_Giant_324t")),
+        "Timewarped Summoner should grant its Spellcraft spell"
+    );
+    // Cast Timewarped Summoning on Timewarped Summoner (Elemental+Naga) -> Tavern minions become Elementals keeping tiers.
+    let spell_idx = g.players[0]
+        .hand
+        .iter()
+        .position(|h| h.item.card() == cid("BG34_Giant_324t"))
+        .unwrap();
+    g.apply(
+        0,
+        Action::Play {
+            hand: spell_idx,
+            pos: 0,
+        },
+    )
+    .unwrap();
+    // Pick board[0] (Timewarped Summoner, Elemental+Naga) as the spell target.
+    g.apply(0, Action::Choose(0)).unwrap();
+    let after_minions: Vec<_> = g.players[0]
+        .shop
+        .iter()
+        .filter_map(|s| s.item.as_minion())
+        .collect();
+    assert_eq!(after_minions.len(), before_tiers.len());
+    for (m, &t) in after_minions.iter().zip(&before_tiers) {
+        assert!(
+            m.races.intersects(Races::ELEMENTAL) || m.races.intersects(Races::NAGA),
+            "{} should match Elemental/Naga",
+            m.name()
+        );
+        assert!(m.tier <= t, "tier should not exceed original tier {t}");
+    }
+    let (held, initial) = taverngym::invariants::pool_balance(&g);
+    assert_eq!(held, initial, "pool conservation holds after Timewarped Summoning");
+}
