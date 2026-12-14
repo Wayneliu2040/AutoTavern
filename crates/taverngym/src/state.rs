@@ -122,6 +122,15 @@ pub struct Minion {
     /// Deathrattles gained from other cards (Fish of N'Zoth); only their Deathrattle runs.
     #[serde(default)]
     pub gained_dr: Vec<CardId>,
+    /// 37.2 Mission accumulated progress (0..=mission_goal).
+    #[serde(default)]
+    pub mission_progress: i32,
+    /// 37.2 Mission completion threshold (0 = not a Mission minion).
+    #[serde(default)]
+    pub mission_goal: i32,
+    /// 37.2 Whether this minion's one-time Mission has already completed.
+    #[serde(default)]
+    pub mission_done: bool,
     /// Stat change history for debugging / the UI (empty unless logging).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<StatMod>,
@@ -178,6 +187,9 @@ impl Minion {
             cycle: 0,
             cycle_turn: 0,
             gained_dr: Vec::new(),
+            mission_progress: 0,
+            mission_goal: d.mission_goal,
+            mission_done: false,
             mods: Vec::new(),
         }
     }

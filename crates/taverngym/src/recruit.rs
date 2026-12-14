@@ -2656,7 +2656,9 @@ pub fn magnetize_onto(ctx: &mut Ctx, side: Side, host: EntityId, m: Minion) {
     // (An attached Volumizer or Dr. Boom's Monster is a fixed enchantment the same way: its
     // stats now, which hold the bonus so far, before this Magnetization counts.)
     for _ in 0..times {
+        let mut kw_change = None;
         if let Some(hm) = ctx.minion_mut(host) {
+            let old_kw = hm.kw;
             hm.add_stats(a, h);
             if record {
                 hm.record(Some(m.card), crate::state::ModKind::Magnetic, a, h);
@@ -2675,11 +2677,17 @@ pub fn magnetize_onto(ctx: &mut Ctx, side: Side, host: EntityId, m: Minion) {
                 hm.bonus_kw = bonus;
                 hm.temp_kw = had.union(fresh);
             }
+            kw_change = Some((old_kw, hm.kw));
             // The magnet's Blood Gems are in its Magnetization now, not the host's own Gems (what
             // Confiscate and the like can take).
             hm.attach(m.card, 0);
             hm.extend_attachments_from(&m);
             hm.gained_dr.extend(m.gained_dr.iter().copied());
+        }
+        if let Some((old_kw, new_kw)) = kw_change {
+            let prev_src = ctx.src.replace(m.card);
+            ctx.emit_keyword_gained(host, old_kw, new_kw);
+            ctx.src = prev_src;
         }
         // The magnet's stats are stats gained by the host.
         let (a, h) = (a.saturating_add(ta), h.saturating_add(th));

@@ -167,6 +167,14 @@ pub enum Event {
         card: CardId,
         eid: EntityId,
     },
+    /// A friendly board minion newly gained one or more Bonus Keywords in a single effect.
+    /// `keywords` holds the newly acquired `Kw::BONUS` bits; `count` is the number of new bits.
+    KeywordGained {
+        side: Side,
+        eid: EntityId,
+        keywords: Kw,
+        count: u32,
+    },
 }
 
 /// Bit per event kind; scripts declare which kinds they listen to.
@@ -196,6 +204,7 @@ pub mod ev {
     pub const CONSUMED: u32 = 1 << 22;
     pub const DISCOVERED: u32 = 1 << 23;
     pub const ATTACK_DONE: u32 = 1 << 24;
+    pub const KEYWORD_GAINED: u32 = 1 << 25;
 }
 
 impl Event {
@@ -226,6 +235,7 @@ impl Event {
             Event::Consumed { .. } => ev::CONSUMED,
             Event::Discovered { .. } => ev::DISCOVERED,
             Event::AttackDone { .. } => ev::ATTACK_DONE,
+            Event::KeywordGained { .. } => ev::KEYWORD_GAINED,
         }
     }
 
@@ -256,7 +266,8 @@ impl Event {
             | Event::GemPlayed { side, .. }
             | Event::Consumed { side, .. }
             | Event::Discovered { side, .. }
-            | Event::AttackDone { side, .. } => side,
+            | Event::AttackDone { side, .. }
+            | Event::KeywordGained { side, .. } => side,
         }
     }
 }

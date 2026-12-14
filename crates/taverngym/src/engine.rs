@@ -1598,12 +1598,92 @@ impl<'g> Ctx<'g> {
         }
     }
 
+    /// Emit `Event::KeywordGained` when a friendly board minion newly gains one or more
+    /// `Kw::BONUS` keywords in a single effect.
+    pub fn emit_keyword_gained(&mut self, eid: EntityId, old_kw: Kw, new_kw: Kw) {
+        let gained = Kw(new_kw.0 & !old_kw.0).bonus_only();
+        if gained == Kw::NONE {
+            return;
+        }
+        if let Some((side, _)) = self.locate(eid) {
+            let count = gained.0.count_ones();
+            self.emit(Event::KeywordGained {
+                side,
+                eid,
+                keywords: gained,
+                count,
+            });
+        }
+    }
+
+    /// Advance a minion's 37.2 Mission progress by `delta` (syncing to the persistent warband
+    /// copy during combat so progress carries across turns). Returns `true` on the exact
+    /// transition when the Mission completes (at most once per minion instance).
+    pub fn advance_mission(&mut self, side: Side, eid: EntityId, delta: i32) -> bool {
+        if delta <= 0 {
+            return false;
+        }
+        let mut completed = false;
+        let new_prog;
+        if let Some(m) = self.minion_mut(eid) {
+            if m.mission_goal <= 0 || m.mission_done {
+                return false;
+            }
+            m.mission_progress = m.mission_progress.saturating_add(delta).min(m.mission_goal);
+            new_prog = m.mission_progress;
+            if m.mission_progress >= m.mission_goal {
+                m.mission_done = true;
+                completed = true;
+            }
+        } else {
+            return false;
+        }
+        if let Some(wm) = self.warband_minion_mut(side, eid)
+            && wm.mission_goal > 0
+            && !wm.mission_done
+        {
+            wm.mission_progress = new_prog.min(wm.mission_goal);
+            if completed {
+                wm.mission_done = true;
+            }
+        }
+        completed
+    }
+
+    /// Complete a condition-based 37.2 Mission immediately (once per minion instance).
+    pub fn complete_mission(&mut self, side: Side, eid: EntityId) -> bool {
+        let mut completed = false;
+        if let Some(m) = self.minion_mut(eid) {
+            if m.mission_done {
+                return false;
+            }
+            let goal = m.mission_goal.max(1);
+            m.mission_goal = goal;
+            m.mission_progress = goal;
+            m.mission_done = true;
+            completed = true;
+        }
+        if completed && let Some(wm) = self.warband_minion_mut(side, eid) {
+            let goal = wm.mission_goal.max(1);
+            wm.mission_goal = goal;
+            wm.mission_progress = goal;
+            wm.mission_done = true;
+        }
+        completed
+    }
+
     pub fn give_kw(&mut self, eid: EntityId, k: Kw) {
+        let mut change = None;
         if let Some(m) = self.find_any_mut(eid) {
+            let old = m.kw;
             m.give(k);
+            change = Some((old, m.kw));
         }
         if self.combat {
             self.keep_combat_gain(eid, 0, 0, k);
+        }
+        if let Some((old, new_kw)) = change {
+            self.emit_keyword_gained(eid, old, new_kw);
         }
     }
 
@@ -1630,12 +1710,18 @@ impl<'g> Ctx<'g> {
     /// does not have yet are temporary; what it has for good stays for good, and what it
     /// had until next turn still ends then.
     pub fn give_kw_temp(&mut self, eid: EntityId, k: Kw) {
+        let mut change = None;
         if let Some(m) = self.find_any_mut(eid) {
+            let old = m.kw;
             let temp = Kw(m.temp_kw.0 | (k.0 & !m.kw.0));
             let bonus = m.bonus_kw;
             m.give(k);
             m.bonus_kw = bonus;
             m.temp_kw = temp;
+            change = Some((old, m.kw));
+        }
+        if let Some((old, new_kw)) = change {
+            self.emit_keyword_gained(eid, old, new_kw);
         }
     }
 
@@ -1760,6 +1846,22 @@ impl<'g> Ctx<'g> {
 
     /// Deal damage from `source` (minion eid or 0). Returns damage actually dealt.
     pub fn damage(&mut self, source: EntityId, target: EntityId, amount: i32) -> i32 {
+        self.damage_inner(source, target, amount, false)
+    }
+
+    /// Attack damage dealt to a defender: applies 37.2 `Resilient` halving (rounded up)
+    /// when attacked. Counter-attack and non-attack effect damage use `damage()`.
+    pub fn damage_attack(&mut self, source: EntityId, target: EntityId, amount: i32) -> i32 {
+        self.damage_inner(source, target, amount, true)
+    }
+
+    fn damage_inner(
+        &mut self,
+        source: EntityId,
+        target: EntityId,
+        amount: i32,
+        is_attacked: bool,
+    ) -> i32 {
         if amount <= 0 {
             return 0;
         }
@@ -1783,6 +1885,12 @@ impl<'g> Ctx<'g> {
             }
             return 0;
         }
+        // 37.2 Resilient: takes half damage (rounded up) when attacked; never stacks on Golden.
+        let amount = if is_attacked && m.has(Kw::RESILIENT) {
+            (amount.saturating_add(1)) / 2
+        } else {
+            amount
+        };
         m.hp = m.hp.saturating_sub(amount);
         if m.hp <= 0 || src_poison || src_venom {
             m.killed_by = source;

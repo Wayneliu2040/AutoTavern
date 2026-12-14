@@ -445,5 +445,62 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 })
             },
         ),
+        // ---- 37.2 Elemental Invocations & Command the Elements ----
+        (
+            "BG37_890",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 6, 6)),
+                ..target_spell(ANY, |c, me, t| {
+                    spell_buff(c, me, t, 6, 6);
+                    if c.find_any(t).is_some_and(|m| m.is(Races::ELEMENTAL)) {
+                        c.give_kw_temp(t, Kw::DIVINE_SHIELD);
+                    }
+                })
+            },
+        ),
+        (
+            "BG37_891",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 3, 3)),
+                ..target_spell(ANY, |c, me, t| {
+                    spell_buff(c, me, t, 3, 3);
+                    if c.find_any(t).is_some_and(|m| m.is(Races::ELEMENTAL)) {
+                        c.give_kw_temp(t, Kw::TAUNT);
+                    }
+                })
+            },
+        ),
+        (
+            "BG37_892",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 4, 4)),
+                ..target_spell(ANY, |c, me, t| {
+                    spell_buff(c, me, t, 4, 4);
+                    if c.find_any(t).is_some_and(|m| m.is(Races::ELEMENTAL)) {
+                        c.give_kw_temp(t, Kw::REBORN);
+                    }
+                })
+            },
+        ),
+        (
+            "BG37_893",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 5, 5)),
+                ..target_spell(ANY, |c, me, t| {
+                    spell_buff(c, me, t, 5, 5);
+                    if c.find_any(t).is_some_and(|m| m.is(Races::ELEMENTAL)) {
+                        c.give_kw_temp(t, Kw::WINDFURY);
+                    }
+                })
+            },
+        ),
+        (
+            "BG37_894",
+            plain(|c, me, _| {
+                for id in ELEMENTAL_INVOCATIONS {
+                    c.give_card(me.side, cid(id));
+                }
+            }),
+        ),
     ]
 }

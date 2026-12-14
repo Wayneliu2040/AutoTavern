@@ -111,6 +111,8 @@ pub const ETERNAL_KNIGHT: &str = "BG25_008";
 /// Golem body (no type, 1/1) is used with stats set by the effect.
 pub const GOLEM: &str = "BG30_MagicItem_442t";
 pub const BLOOD_GEM: &str = "BG20_GEM";
+/// 37.2 Elemental Invocation Tavern spells (Water, Earth, Fire, Air).
+pub const ELEMENTAL_INVOCATIONS: [&str; 4] = ["BG37_890", "BG37_891", "BG37_892", "BG37_893"];
 
 /// Client TavernSpell also includes generated special spells and StarCraft Upgrades.
 /// Real Tavern spells have a Tavern Tier; a tier-zero Goldenizer/exit token does not.

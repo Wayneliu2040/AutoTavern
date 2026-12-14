@@ -205,6 +205,10 @@ pub struct CardDef {
     pub tw_min_minions: u8,
     /// Dark Gift offer window (first turn, last turn inclusive; None = open ended).
     pub window: Option<(u8, Option<u8>)>,
+    /// 37.2 Mission completion threshold (0 = not a Mission minion).
+    pub mission_goal: i32,
+    /// 37.2 Elemental Invocation Tavern spell (BG37_890..=BG37_893).
+    pub elemental_invocation: bool,
 }
 
 impl CardDef {
@@ -213,6 +217,12 @@ impl CardDef {
     }
     pub fn is_minion(&self) -> bool {
         self.kind == CardKind::Minion
+    }
+    pub fn is_mission(&self) -> bool {
+        self.mech.has(Mech::MISSION) || self.mission_goal > 0
+    }
+    pub fn is_elemental_invocation(&self) -> bool {
+        self.elemental_invocation
     }
 }
 
@@ -278,6 +288,10 @@ struct RawCard {
     tw_min_minions: u8,
     #[serde(default)]
     window: Option<(Option<u8>, Option<u8>)>,
+    #[serde(default)]
+    mission_goal: i32,
+    #[serde(default)]
+    elemental_invocation: bool,
 }
 
 pub struct CardDb {
@@ -387,6 +401,8 @@ impl CardDb {
                     tw_weight: c.tw_weight.unwrap_or(100),
                     tw_min_minions: c.tw_min_minions,
                     window: c.window.map(|(a, b)| (a.unwrap_or(0), b)),
+                    mission_goal: c.mission_goal,
+                    elemental_invocation: c.elemental_invocation,
                 }
             })
             .collect();
@@ -478,5 +494,26 @@ mod tests {
     fn all_races_sentinel() {
         let paradox = db().get(db().id("BG36_360t3"));
         assert_eq!(paradox.races, Races::ALL);
+    }
+
+    #[test]
+    fn card_id_instance_layout_roundtrips_without_overlap() {
+        let d = db();
+        assert!(d.len() <= CardId::BASE_MASK as usize + 1);
+        for raw_idx in [0u16, 1, (d.len() - 1) as u16, CardId::BASE_MASK] {
+            let base = CardId(raw_idx);
+            assert_eq!(base.0 & CardId::INSTANCE_MASK, 0);
+            assert_eq!(base.instance(0), base);
+            assert_eq!(base.instance(1), base.copy());
+            let mut seen = std::collections::BTreeSet::new();
+            for ord in 0..CardId::INSTANCES {
+                let k = base.instance(ord);
+                assert!(seen.insert(k.0), "duplicate instance key for ord={ord}");
+                assert_eq!(k.base(), base);
+                assert_eq!(k.idx(), raw_idx as usize);
+                assert_eq!(k.instance_ordinal(), ord);
+            }
+            assert_eq!(seen.len(), CardId::INSTANCES as usize);
+        }
     }
 }

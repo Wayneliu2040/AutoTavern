@@ -688,6 +688,74 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
+        // ------------------------------------------------------------------ 37.2 Mission samples (Phase 1B-1)
+        // Loti, Devilsaur Form: Mission: Once this deals 40 damage, get 1 (2) random Tier 7 minion(s).
+        (
+            "BG37_324",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Damaged { amount, source, .. } = e
+                        && *source == me.eid
+                        && *amount > 0
+                        && c.advance_mission(me.side, me.eid, *amount)
+                    {
+                        for _ in 0..me.g() {
+                            if let Some(x) = c.random_minion(|d| d.pools.tier7) {
+                                c.give_card(me.side, x);
+                            }
+                        }
+                    }
+                }),
+                listens: ev::DAMAGED,
+                shown: Some(|_, sh| {
+                    let left = (40 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![40, 7, left]
+                }),
+                ..E
+            },
+        ),
+        // Crypt Crawler: Mission: Once 15 friendly minions die, your Undead have +10 (+20) Attack this game.
+        (
+            "BG37_042",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::Died { side, .. } = e
+                        && *side == me.side
+                        && c.advance_mission(me.side, me.eid, 1)
+                    {
+                        let atk = 10 * me.g();
+                        c.bump_player_stat(me.side, |s| s.undead_atk += atk);
+                    }
+                }),
+                listens: ev::DIED,
+                shown: Some(|_, sh| {
+                    let left = (15 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![15, 10 * sh.g(), left]
+                }),
+                ..E
+            },
+        ),
+        // Crafty Cookfire: Mission: Once friendly minions gain Bonus Keywords 8 times,
+        // get 1 (2) Elemental of Surprise.
+        (
+            "BG37_886",
+            Script {
+                on_event: Some(|c, me, e| {
+                    if let Event::KeywordGained { side, count, .. } = e
+                        && *side == me.side
+                        && c.advance_mission(me.side, me.eid, *count as i32)
+                    {
+                        give_n(c, me.side, "BG26_175", me.g() as usize);
+                    }
+                }),
+                listens: ev::KEYWORD_GAINED,
+                shown: Some(|_, sh| {
+                    let left = (8 - sh.minion.map_or(0, |m| m.mission_progress)).max(0);
+                    vec![8, left]
+                }),
+                ..E
+            },
+        ),
     ]
 }
 

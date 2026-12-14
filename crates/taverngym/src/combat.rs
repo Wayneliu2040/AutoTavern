@@ -618,9 +618,14 @@ pub fn do_attack(ctx: &mut Ctx, side: Side, attacker: EntityId, defender: Entity
     let wf = *WILDFIRE.get_or_init(|| crate::cards::db().id("BGS_126"));
     let wildfire = (crate::cards::db().normal_of(a.card) == wf).then(|| {
         let shielded = d.has(Kw::DIVINE_SHIELD) && d.shield_hits > 0;
+        let eff_atk = if d.has(Kw::RESILIENT) && atk_a > 0 {
+            (atk_a + 1) / 2
+        } else {
+            atk_a
+        };
         (
             a.golden,
-            if shielded { 0 } else { atk_a - d.hp },
+            if shielded { 0 } else { eff_atk - d.hp },
             ctx.neighbors(defender),
         )
     });
@@ -636,7 +641,7 @@ pub fn do_attack(ctx: &mut Ctx, side: Side, attacker: EntityId, defender: Entity
     ctx.defer_hits = true;
     let venom = ctx.minion(attacker).is_some_and(|m| m.has(Kw::VENOMOUS));
     ctx.keep_venom = cleave && venom;
-    let mut dealt = ctx.damage(attacker, defender, atk_a);
+    let mut dealt = ctx.damage_attack(attacker, defender, atk_a);
     for n in splash {
         dealt = dealt.saturating_add(ctx.damage(attacker, n, atk_a));
     }

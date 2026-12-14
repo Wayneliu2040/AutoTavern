@@ -88,7 +88,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Sin'dorei Straight Shot: Rally: remove Reborn and Taunt from the target.
+        // Sin'dorei Straight Shot (37.2.2): Rally: remove Taunt, Reborn, and Resilient from the target.
         (
             "BG25_016",
             Script {
@@ -96,6 +96,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                     if let Some(m) = c.minion_mut(t) {
                         m.remove(Kw::REBORN);
                         m.remove(Kw::TAUNT);
+                        m.remove(Kw::RESILIENT);
                     }
                 }),
                 ..E

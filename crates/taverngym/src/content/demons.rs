@@ -460,20 +460,7 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
     ]
 }
 
-/// Keywords that transfer as "Bonus Keywords".
+/// Keywords that transfer as "Bonus Keywords" (37.2.2: Resilient replaces Stealth).
 pub fn bonus_keywords(kw: Kw) -> Kw {
-    let mut out = Kw::NONE;
-    for k in [
-        Kw::TAUNT,
-        Kw::DIVINE_SHIELD,
-        Kw::WINDFURY,
-        Kw::REBORN,
-        Kw::VENOMOUS,
-        Kw::STEALTH,
-    ] {
-        if kw.has(k) {
-            out.set(k);
-        }
-    }
-    out
+    kw.bonus_only()
 }

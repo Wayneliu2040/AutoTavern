@@ -14038,3 +14038,227 @@ fn a_host_played_from_hand_fires_its_last_volumizer_once() {
         "no Volumizer, no bonus"
     );
 }
+
+// ============================================================================
+// Phase 1B-1: Resilient, Mission framework + obs, Elemental Invocation, KeywordGained
+// ============================================================================
+
+#[test]
+fn resilient_halves_attack_damage_and_interacts_with_shield_venom_and_sindorei() {
+    use taverngym::combat::do_attack;
+    use taverngym::types::Kw;
+
+    // 1. Metadata: Hardy Felhound (BG37_005) carries Resilient and is keyword-only implemented.
+    let felhound = cid("BG37_005");
+    let felhound_g = cid("BG37_005_G");
+    assert!(db().get(felhound).kw.has(Kw::RESILIENT));
+    assert!(db().get(felhound_g).kw.has(Kw::RESILIENT));
+    assert!(taverngym::script::implemented(felhound));
+    assert!(Kw::BONUS.contains(&Kw::RESILIENT));
+    assert!(!Kw::BONUS.contains(&Kw::STEALTH));
+
+    // 2. When attacked: odd/even damage is halved rounded up; Golden does NOT stack to 1/4.
+    let mut g = game(9501);
+    set_board(&mut g, 0, &["BG25_001"]);
+    set_board(&mut g, 1, &["BG37_005", "BG37_005_G"]);
+    g.players[0].board[0].atk = 5;
+    g.players[0].board[0].hp = 20;
+    g.players[1].board[0].hp = 20;
+    g.players[1].board[1].hp = 20;
+    {
+        let mut c = combat_ctx(&mut g);
+        let atk_eid = c.boards[0][0].eid;
+        let def_norm = c.boards[1][0].eid;
+        let def_gold = c.boards[1][1].eid;
+        // Normal Resilient attacked by 5 atk -> takes (5+1)/2 = 3 damage (20 -> 17).
+        do_attack(&mut c, 0, atk_eid, def_norm);
+        assert_eq!(c.minion(def_norm).unwrap().hp, 17);
+        // Golden Resilient attacked by 5 atk -> ALSO takes 3 damage (no 1/4 stacking).
+        do_attack(&mut c, 0, atk_eid, def_gold);
+        assert_eq!(c.minion(def_gold).unwrap().hp, 17);
+        // Resilient persists across multiple attacks against it.
+        do_attack(&mut c, 0, atk_eid, def_norm);
+        assert_eq!(c.minion(def_norm).unwrap().hp, 14);
+        // When the Resilient minion ITSELF attacks, counter-damage is NOT halved.
+        let before_self = c.minion(def_norm).unwrap().hp;
+        do_attack(&mut c, 1, def_norm, atk_eid);
+        assert_eq!(c.minion(def_norm).unwrap().hp, before_self - 5);
+    }
+
+    // 3. Divine Shield absorbs hit before Resilient; Venomous still kills through Resilient.
+    let mut g = game(9502);
+    set_board(&mut g, 0, &["BG25_001"]);
+    set_board(&mut g, 1, &["BG37_005"]);
+    g.players[0].board[0].atk = 4;
+    g.players[0].board[0].hp = 20;
+    g.players[0].board[0].give(Kw::VENOMOUS);
+    g.players[1].board[0].hp = 20;
+    g.players[1].board[0].give(Kw::DIVINE_SHIELD);
+    {
+        let mut c = combat_ctx(&mut g);
+        let a = c.boards[0][0].eid;
+        let d = c.boards[1][0].eid;
+        // First hit pops Divine Shield: 0 damage, Venomous stays, Resilient stays.
+        do_attack(&mut c, 0, a, d);
+        assert_eq!(c.minion(d).unwrap().hp, 20);
+        assert!(!c.minion(d).unwrap().has(Kw::DIVINE_SHIELD));
+        assert!(c.minion(d).unwrap().has(Kw::RESILIENT));
+        assert!(c.minion(a).unwrap().has(Kw::VENOMOUS));
+        // Second hit deals (4+1)/2 = 2 damage -> Venomous triggers and destroys defender.
+        do_attack(&mut c, 0, a, d);
+        assert!(c.minion(d).unwrap().destroyed);
+    }
+
+    // 4. Sin'dorei Straight Shot (BG25_016): Rally removes Taunt, Reborn, and Resilient.
+    let mut g = game(9503);
+    set_board(&mut g, 0, &["BG25_016"]);
+    set_board(&mut g, 1, &["BG37_008"]); // Imp-erial: Taunt + Resilient
+    g.players[0].board[0].atk = 6;
+    g.players[1].board[0].hp = 20;
+    g.players[1].board[0].give(Kw::REBORN);
+    {
+        let mut c = combat_ctx(&mut g);
+        let a = c.boards[0][0].eid;
+        let d = c.boards[1][0].eid;
+        do_attack(&mut c, 0, a, d);
+        let m = c.minion(d).unwrap();
+        assert!(!m.has(Kw::TAUNT) && !m.has(Kw::REBORN) && !m.has(Kw::RESILIENT));
+        // Because Resilient was removed by Rally before damage, defender took full 6 damage (20 -> 14).
+        assert_eq!(m.hp, 14);
+    }
+}
+
+#[test]
+fn mission_framework_persists_across_combat_and_encodes_in_obs_tail() {
+    use taverngym::obs::{GLOBAL_F, MINION_F, N_QUESTS, OBS_FLOATS, PENDING_KINDS, QUEST_F, observe};
+    use taverngym::types::Mech;
+
+    // 1. Metadata check on representative Mission cards.
+    assert!(db().get(cid("BG37_324")).mech.has(Mech::MISSION));
+    assert_eq!(db().get(cid("BG37_324")).mission_goal, 40);
+    assert_eq!(db().get(cid("BG37_042")).mission_goal, 15);
+    assert_eq!(db().get(cid("BG37_886")).mission_goal, 8);
+
+    // 2. Loti (BG37_324): deals 20 damage in combat 1 -> persists (0.5 in obs tail),
+    // then deals 20 more in combat 2 -> completes (1.0 in obs tail) and grants a Tier 7 minion once.
+    let mut g = game(9510);
+    set_board(&mut g, 0, &["BG37_324"]);
+    set_board(&mut g, 1, &["BG25_001"]);
+    g.players[0].hand.clear();
+    g.players[1].board[0].hp = 50;
+    let board_start = GLOBAL_F + N_QUESTS * QUEST_F + PENDING_KINDS;
+    let obs0 = observe(&g, 0);
+    assert_eq!(obs0.floats.len(), OBS_FLOATS);
+    assert!((obs0.floats[board_start + MINION_F - 1] - 0.0).abs() < 1e-6);
+
+    {
+        let mut c = combat_ctx(&mut g);
+        let loti = c.boards[0][0].eid;
+        let foe = c.boards[1][0].eid;
+        c.damage(loti, foe, 20);
+    }
+    // Progress persisted from combat back to warband!
+    assert_eq!(g.players[0].board[0].mission_progress, 20);
+    assert!(!g.players[0].board[0].mission_done);
+    assert!(g.players[0].hand.is_empty());
+    let obs1 = observe(&g, 0);
+    assert!((obs1.floats[board_start + MINION_F - 1] - 0.5).abs() < 1e-6);
+
+    {
+        let mut c = combat_ctx(&mut g);
+        let loti = c.boards[0][0].eid;
+        let foe = c.boards[1][0].eid;
+        c.damage(loti, foe, 25);
+        // Extra damage after completion does not re-trigger the reward.
+        c.damage(loti, foe, 40);
+    }
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].board[0].mission_progress, 40);
+    assert_eq!(g.players[0].hand.len(), 1);
+    let reward_card = g.players[0].hand[0].item.card();
+    assert!(db().get(reward_card).pools.tier7);
+    let obs2 = observe(&g, 0);
+    assert!((obs2.floats[board_start + MINION_F - 1] - 1.0).abs() < 1e-6);
+
+    // 3. Crypt Crawler (BG37_042): 15 friendly minion deaths -> Undead +10 Attack this game.
+    let mut g = game(9511);
+    set_board(&mut g, 0, &["BG37_042"]);
+    let crawler_eid = g.players[0].board[0].eid;
+    g.with_recruit(0, |c| {
+        for _ in 0..14 {
+            c.emit(taverngym::event::Event::Died {
+                side: 0,
+                eid: 99999,
+                card: cid("BG25_001"),
+                races: taverngym::types::Races::UNDEAD,
+            });
+        }
+    });
+    assert_eq!(g.players[0].stats.undead_atk, 0);
+    assert_eq!(g.players[0].board[0].mission_progress, 14);
+    assert_eq!(g.players[0].board[0].eid, crawler_eid);
+    g.with_recruit(0, |c| {
+        c.emit(taverngym::event::Event::Died {
+            side: 0,
+            eid: 99999,
+            card: cid("BG25_001"),
+            races: taverngym::types::Races::UNDEAD,
+        });
+    });
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].stats.undead_atk, 10);
+}
+
+#[test]
+fn elemental_invocation_tag_and_bonus_keyword_gained_event_hook() {
+    use taverngym::types::Kw;
+
+    // 1. All 4 Elemental Invocation spells are tagged cleanly; other spells are not.
+    for id in taverngym::content::ELEMENTAL_INVOCATIONS {
+        assert!(db().get(cid(id)).is_elemental_invocation(), "{id}");
+    }
+    assert!(!db().get(cid("BG37_894")).is_elemental_invocation());
+    assert!(!db().get(cid("BG28_897")).is_elemental_invocation());
+
+    // 2. Crafty Cookfire (BG37_886) listens to Event::KeywordGained (threshold = 8):
+    //    - Batch grant of 2 new Bonus Keywords advances by 2;
+    //    - Re-granting an already-owned Bonus Keyword advances by 0 (no loop/double count);
+    //    - Non-bonus keyword (STEALTH / CLEAVE) advances by 0;
+    //    - Elemental Invocation cast on an Elemental grants a temp Bonus Keyword (+1).
+    let mut g = game(9520);
+    set_board(&mut g, 0, &["BG37_886", "BGS_115"]); // Cookfire + Sellemental (Elemental, no keywords)
+    g.players[0].hand.clear();
+    let elem = g.players[0].board[1].eid;
+
+    g.with_recruit(0, |c| {
+        // Single batched grant of 2 new Bonus Keywords -> +2
+        c.give_kw(elem, Kw::TAUNT.union(Kw::RESILIENT));
+        // Duplicate grant of Taunt -> +0
+        c.give_kw(elem, Kw::TAUNT);
+        // Non-bonus keywords (Stealth, Cleave) -> +0
+        c.give_kw(elem, Kw::STEALTH.union(Kw::CLEAVE));
+    });
+    assert_eq!(g.players[0].board[0].mission_progress, 2);
+
+    // Cast Invocation of Water (BG37_890) on Sellemental -> +6/+6 + temp Divine Shield (+1 -> 3)
+    give(&mut g, 0, "BG37_890");
+    cast_on(&mut g, 0, 1);
+    assert!(g.players[0].board[1].has(Kw::DIVINE_SHIELD));
+    assert_eq!(g.players[0].board[0].mission_progress, 3);
+
+    // Cast Invocation of Fire (BG37_892) -> temp Reborn (+1 -> 4) and Air (BG37_893) -> temp Windfury (+1 -> 5)
+    give(&mut g, 0, "BG37_892");
+    cast_on(&mut g, 0, 1);
+    give(&mut g, 0, "BG37_893");
+    cast_on(&mut g, 0, 1);
+    assert_eq!(g.players[0].board[0].mission_progress, 5);
+
+    // Grant 3 more distinct Bonus Keywords to Cookfire itself -> reaches 8 -> grants Elemental of Surprise!
+    let cookfire = g.players[0].board[0].eid;
+    g.with_recruit(0, |c| {
+        c.give_kw(cookfire, Kw::TAUNT.union(Kw::DIVINE_SHIELD).union(Kw::VENOMOUS));
+    });
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!(g.players[0].hand.len(), 1);
+    assert_eq!(g.players[0].hand[0].item.card(), cid("BG26_175"));
+}

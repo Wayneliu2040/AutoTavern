@@ -155,3 +155,26 @@ def test_asking_the_bot_does_not_move_the_game():
     answers = {g.bot_action(0) for _ in range(6)}
     assert len(answers) == 1, "the same state gives the same answer"
     assert g.state_json() == before
+
+
+def test_phase_1b1_card_static_and_layout():
+    lay = dict(taverngym.layout())
+    # 37.2.2 Phase 1B-1: MINION_F = 8 + 13 (Kw incl. RESILIENT) + 11 (Races) + 1 (Mission) = 33
+    assert lay["MINION_F"] == 33
+    assert lay["ITEM_F"] == 42
+    assert lay["OBS_FLOATS"] == taverngym.OBS_FLOATS == 3407
+
+    cols, raw = taverngym.card_static()
+    # 10 kind + 5 stats + 11 races + 11 assoc + 13 kw + 12 mech + 1 golden + 4 pools + 1 quest = 68
+    assert cols == 68
+    arr = np.frombuffer(raw, dtype="<f4").reshape(taverngym.N_CARDS, cols)
+    assert arr.shape == (4286, 68)
+
+    # Locate BG37_005 (Resilient) and BG37_324 (Mission) via catalog_json
+    cat = json.loads(taverngym.catalog_json())
+    idx_by_id = {c["id"]: i + 1 for i, c in enumerate(cat)}
+    kw_offset = 10 + 5 + 11 + 11
+    mech_offset = kw_offset + 13
+    # Bit 12 in Kw = RESILIENT; bit 11 in Mech = MISSION
+    assert arr[idx_by_id["BG37_005"], kw_offset + 12] == 1.0
+    assert arr[idx_by_id["BG37_324"], mech_offset + 11] == 1.0

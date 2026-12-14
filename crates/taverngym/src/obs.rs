@@ -11,7 +11,8 @@ use crate::engine::{Game, Phase};
 use crate::state::{Item, Minion, Pending};
 use crate::types::{Kw, PlayerId, Races};
 
-pub const MINION_F: usize = 8 + Kw::NAMES.len() + Races::COUNT;
+/// Minion feature block: 8 base stats + Kw bits + Race bits + 1 trailing Mission progress.
+pub const MINION_F: usize = 8 + Kw::NAMES.len() + Races::COUNT + 1;
 /// Item header: present, is-minion, cost, locked, temporary, Choose-One-combined, frozen
 /// (Tavern: frozen; hand: dies if played this turn, Tomb Turning), kept from last turn
 /// (Tavern), marked (Tavern: Darkmoon Ticket; hand: linked group).
@@ -77,6 +78,17 @@ fn push_minion(f: &mut Vec<f32>, m: Option<&Minion>) {
     for i in 0..Races::COUNT {
         f.push((m.races.0 >> i & 1) as f32);
     }
+    // 37.2 Mission normalized progress (appended at the tail of MINION_F to preserve prefix offsets).
+    let mission_norm = if m.mission_goal > 0 {
+        if m.mission_done {
+            1.0
+        } else {
+            (m.mission_progress as f32 / m.mission_goal as f32).clamp(0.0, 1.0)
+        }
+    } else {
+        0.0
+    };
+    f.push(mission_norm);
 }
 
 fn push_item(f: &mut Vec<f32>, it: Option<&Item>, cost: i32, locked: u8, flags: [bool; 5]) {
