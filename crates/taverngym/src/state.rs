@@ -548,6 +548,11 @@ pub struct PlayerStats {
     /// (the bonus's Health part).
     #[serde(default)]
     pub undead_hp: i32,
+    /// Permanent Beast stats ("Your Beasts have +a/+h this game (wherever they are)", Goldrinn's Blessing).
+    #[serde(default)]
+    pub beast_atk: i32,
+    #[serde(default)]
+    pub beast_hp: i32,
     pub beetle_atk: i32,
     pub beetle_hp: i32,
     pub eternal_knight_deaths: i32,
@@ -596,6 +601,8 @@ pub struct PlayerStats {
     /// "Improve your future X" counters.
     pub baller_bonus: i32,
     pub lobster_bonus: i32,
+    #[serde(default)]
+    pub ooze_bonus: i32,
     pub last_spell_cast: Option<CardId>,
     /// Instance parameter of the last Tavern spell (e.g. Bloodbinder's Blood Gem).
     #[serde(default)]

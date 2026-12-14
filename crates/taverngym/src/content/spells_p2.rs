@@ -502,5 +502,149 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 }
             }),
         ),
+        // ---- 37.2.2 remaining new Tavern spells (Phase 1C-1) ----
+        // Unholy Ritual: Give an Undead "Deathrattle: Summon one 1/1 Skeleton."
+        (
+            "BG37_900",
+            Script {
+                spell: Some(|c, me, t| {
+                    if let Some(m) = c.find_any_mut(t) {
+                        m.gained_dr.push(me.card);
+                    }
+                }),
+                spell_target: TargetSpec::AnyRace(Races::UNDEAD),
+                deathrattle: Some(|c, me| {
+                    summon_n(c, me, "BG_ICC_026t", 1, false);
+                }),
+                ..E
+            },
+        ),
+        // Goldrinn's Blessing: Your Beasts have +2/+2 this game (wherever they are).
+        (
+            "BG37_320",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 2, 2)),
+                ..plain(|c, me, _| {
+                    let (ea, eh) = c.spell_extra(me.side);
+                    let a = ea.saturating_add(2);
+                    let h = eh.saturating_add(2);
+                    c.bump_player_stat(me.side, |s| {
+                        s.beast_atk = s.beast_atk.saturating_add(a);
+                        s.beast_hp = s.beast_hp.saturating_add(h);
+                    });
+                })
+            },
+        ),
+        // Tumultuous Growth: Choose a minion. Cast 2 random Tavern spells (targeting it if possible).
+        (
+            "BG37_901",
+            target_spell(ANY, |c, me, t| {
+                let tier = c.tier(me.side);
+                for _ in 0..2 {
+                    let Some(s) = c.random_spell(|d| d.tier <= tier && d.cid != me.card) else {
+                        break;
+                    };
+                    let spec = effect_target_spec(s).unwrap_or(TargetSpec::None);
+                    let chosen = if spec == TargetSpec::None {
+                        0
+                    } else {
+                        let targets = c.legal_targets(me.side, spec, 0);
+                        if targets.contains(&t) {
+                            t
+                        } else if let Some(&alt) = c.g.rng.pick(&targets) {
+                            alt
+                        } else {
+                            continue;
+                        }
+                    };
+                    let opt = c.g.rng.below(2) as u8;
+                    c.you_cast(me.side, s, 0, chosen, opt);
+                }
+            }),
+        ),
+        // Dragonstorm: Give your Dragons "At the end of your turn, gain +2/+2."
+        (
+            "BG37_311",
+            Script {
+                spell: Some(|c, me, _| {
+                    for x in c.friendly_where(me.side, |m| m.is(Races::DRAGON)) {
+                        if let Some(m) = c.minion_mut(x) {
+                            m.attach(me.card, 0);
+                        }
+                    }
+                }),
+                end_of_turn: Some(|c, me| c.buff(me.eid, 2, 2)),
+                ..E
+            },
+        ),
+        // ---- 37.2.2 returning Tavern spells (Phase 1C-1) ----
+        // Echoing Roar (37.2.2: +3/+3): Give a friendly minion "At the end of your turn, gain +3/+3."
+        (
+            "BG28_814",
+            Script {
+                spell: Some(|c, me, t| {
+                    if let Some(m) = c.minion_mut(t) {
+                        m.attach(me.card, 0);
+                    }
+                }),
+                spell_target: TargetSpec::Friendly,
+                end_of_turn: Some(|c, me| c.buff(me.eid, 3, 3)),
+                ..E
+            },
+        ),
+        // Shifting Tide: Give a minion +1/+1 twice. If it's a Naga, repeat this.
+        (
+            "BG32_815",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 1, 1)),
+                ..target_spell(ANY, |c, me, t| {
+                    let naga = c.find_any(t).is_some_and(|m| m.is(Races::NAGA));
+                    let reps = if naga { 4 } else { 2 };
+                    for _ in 0..reps {
+                        spell_buff(c, me, t, 1, 1);
+                    }
+                })
+            },
+        ),
+        // Sanctify (37.2.2: +4/+2): Give your minions with Divine Shield +4/+2.
+        (
+            "BG33_817",
+            Script {
+                shown: Some(|c, sh| shown_spell_stats(c, sh, 4, 2)),
+                ..plain(|c, me, _| {
+                    for x in c.friendly_where(me.side, |m| m.has(Kw::DIVINE_SHIELD)) {
+                        spell_buff(c, me, x, 4, 2);
+                    }
+                })
+            },
+        ),
+        // Deepwater Clan: Give a minion +2/+2. Give your Murlocs +2/+2.
+        (
+            "BG35_149",
+            Script {
+                shown: Some(|c, sh| super::spells::shown_spell_pairs(c, sh, &[(2, 2), (2, 2)])),
+                ..target_spell(ANY, |c, me, t| {
+                    spell_buff(c, me, t, 2, 2);
+                    for x in c.friendly_where(me.side, |m| m.is(Races::MURLOC)) {
+                        spell_buff(c, me, x, 2, 2);
+                    }
+                })
+            },
+        ),
+        // Queen's Command: Give your minions +2/+2. Give all your Naga another +2/+2.
+        (
+            "BG35_922",
+            Script {
+                shown: Some(|c, sh| super::spells::shown_spell_pairs(c, sh, &[(2, 2), (2, 2)])),
+                ..plain(|c, me, _| {
+                    for x in c.friendly(me.side) {
+                        spell_buff(c, me, x, 2, 2);
+                    }
+                    for x in c.friendly_where(me.side, |m| m.is(Races::NAGA)) {
+                        spell_buff(c, me, x, 2, 2);
+                    }
+                })
+            },
+        ),
     ]
 }

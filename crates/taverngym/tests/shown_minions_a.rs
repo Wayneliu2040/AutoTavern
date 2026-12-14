@@ -452,7 +452,7 @@ fn counters_on_the_minion_and_on_the_player_scale_the_amounts() {
     );
     assert_eq!(
         board_text(&mut g, 2),
-        txt("Whenever you discard a card, give your Deity +4/+2 and improve this.")
+        txt("Whenever you discard a card, give your Deity +2/+2 and improve this.")
     );
     assert_eq!(
         board_text(&mut g, 3),

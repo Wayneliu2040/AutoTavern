@@ -234,35 +234,51 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
                 ..E
             },
         ),
-        // Stone Age Slab: once per turn, after you buy a minion, give it +20/+20 and double
-        // (triple) its stats (counter = used this turn).
+        // Stone Age Slab (37.2.2): Activate (0): Give the next minion you buy this turn +30/+30
+        // and double (triple) its stats (counter = armed activations this turn).
         (
             "BG34_950",
             Script {
-                flags: flag::TURN_USES,
+                activate: Some((0, TargetSpec::None, |c, me, _| {
+                    if let Some(m) = c.minion_mut(me.eid) {
+                        m.counter = m.counter.saturating_add(1);
+                    }
+                })),
                 on_event: Some(|c, me, e| {
                     let Event::Bought { side, eid, .. } = e else {
                         return;
                     };
-                    if *side != me.side || c.minion(me.eid).is_none_or(|m| m.counter > 0) {
+                    if *side != me.side {
                         return;
                     }
-                    let Some((a, h)) = c
-                        .player_ref(me.side)
+                    let Some(armed) = c.minion(me.eid).map(|m| m.counter).filter(|n| *n > 0) else {
+                        return;
+                    };
+                    if c.player_ref(me.side)
                         .and_then(|p| p.hand.iter().find(|x| x.hid == *eid))
                         .and_then(|x| x.item.as_minion())
-                        .map(|m| (m.atk, m.hp))
-                    else {
+                        .is_none()
+                    {
                         return;
-                    };
+                    }
                     if let Some(m) = c.minion_mut(me.eid) {
-                        m.counter = 1;
+                        m.counter = 0;
                     }
                     let mult = if me.golden { 3 } else { 2 };
-                    let extra = |v: i32| {
-                        20i32.saturating_add(v.saturating_add(20).saturating_mul(mult - 1))
-                    };
-                    c.buff(*eid, extra(a), extra(h));
+                    for _ in 0..armed {
+                        let Some((a, h)) = c
+                            .player_ref(me.side)
+                            .and_then(|p| p.hand.iter().find(|x| x.hid == *eid))
+                            .and_then(|x| x.item.as_minion())
+                            .map(|m| (m.atk, m.hp))
+                        else {
+                            break;
+                        };
+                        let extra = |v: i32| {
+                            30i32.saturating_add(v.saturating_add(30).saturating_mul(mult - 1))
+                        };
+                        c.buff(*eid, extra(a), extra(h));
+                    }
                 }),
                 listens: ev::BOUGHT,
                 start_of_turn: Some(|c, me| {

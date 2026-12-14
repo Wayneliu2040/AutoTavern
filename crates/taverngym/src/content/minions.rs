@@ -538,13 +538,13 @@ pub fn scripts() -> Vec<(&'static str, Script)> {
         // ------------------------------------------------------------------ tier 6
         // Deathly Striker: Avenge (4) get random Undead (golden 2); Deathrattle summons them
         // from hand for this combat only.
-        // Waveling: Deathrattle: after the Tavern is Refreshed this game, give a random
-        // minion in it +4/+4 (golden: twice) -> persistent player effect.
+        // Waveling (37.2.2): Deathrattle: after the Tavern is Refreshed this game, give a random
+        // minion in it +6/+6 (golden: twice) -> persistent player effect.
         (
             "BG34_856",
             Script {
                 deathrattle: Some(|c, me| c.add_player_effect(me.side, me.card, me.g())),
-                ..refresh_effect(|c, me, e| refresh_random_tavern_minion(c, me, e, 4, 4))
+                ..refresh_effect(|c, me, e| refresh_random_tavern_minion(c, me, e, 6, 6))
             },
         ),
         // En-Djinn Blazer: Battlecry: same, +10/+10 (golden: twice).

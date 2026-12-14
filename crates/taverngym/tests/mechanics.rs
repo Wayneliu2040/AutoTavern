@@ -981,14 +981,14 @@ fn this_game_refresh_effects_stack_and_fire_on_refresh() {
     let before_draw = g.players[0].shop.len();
     g.apply(0, Action::Refresh).unwrap();
     assert_eq!(g.players[0].shop.len(), before_draw);
-    // Fresh tavern: base stats + 2 x (+4/+4) = +16 over the card base stats.
+    // Fresh tavern: base stats + 2 x (+6/+6) = +24 over the card base stats (37.2.2 Waveling).
     let base: i32 = g.players[0]
         .shop
         .iter()
         .filter_map(|s| s.item.as_minion())
         .map(|m| db().get(m.card).atk + db().get(m.card).hp)
         .sum();
-    assert_eq!(tavern_stat_sum(&g, 0) - base, 16);
+    assert_eq!(tavern_stat_sum(&g, 0) - base, 24);
 }
 
 #[test]
@@ -2365,8 +2365,8 @@ fn discard_and_tea_set_aberrations() {
     let d = g.players[0].deity.as_ref().unwrap();
     assert_eq!(
         (d.atk, d.hp),
-        (2 + 4, 1 + 2),
-        "Aph'lass improves by the base"
+        (1 + 2, 1 + 2),
+        "Aph'lass improves by the base (37.2.2: +1/+1)"
     );
     // Misplaced Tea Set: one minion per type.
     set_board(&mut g, 0, &["BG36_345", "BG26_800", "BG26_800"]); // neutral, 2 Beasts
@@ -2382,6 +2382,7 @@ fn stone_age_slab_and_beatboxer() {
     g.cfg.triple_copies = 99;
     g.players[0].gold = 20;
     set_board(&mut g, 0, &["BG34_950"]);
+    g.apply(0, Action::Activate(0)).unwrap();
     for k in 0..2 {
         let slot = g.players[0]
             .shop
@@ -2396,7 +2397,7 @@ fn stone_age_slab_and_beatboxer() {
         g.apply(0, Action::Buy(slot)).unwrap();
         let m = g.players[0].hand.last().unwrap().item.as_minion().unwrap();
         if k == 0 {
-            assert_eq!((m.atk, m.hp), ((a + 20) * 2, (h + 20) * 2));
+            assert_eq!((m.atk, m.hp), ((a + 30) * 2, (h + 30) * 2));
         } else {
             assert_eq!((m.atk, m.hp), (a, h), "once per turn");
         }
@@ -4384,7 +4385,7 @@ fn m7_stacked_refresh_buffs_hit_one_minion() {
         .map(|m| m.atk - db().get(m.card).atk)
         .filter(|x| *x > 0)
         .collect();
-    assert_eq!(gains, vec![18]);
+    assert_eq!(gains, vec![20]);
 }
 
 #[test]
@@ -9816,12 +9817,12 @@ fn turning_golden_gives_back_this_turns_uses() {
         g.can_activate(0, 0),
         "the Golden one has not been Activated"
     );
-    // Stone Age Slab ("once per turn", counted up): available again.
+    // Timewarped Embalmer ("once per turn", `flag::TURN_USES`): available again when Golden.
     let mut g = game(9972);
-    let mut slab = minion(&mut g, 0, "BG34_950");
-    slab.counter = 1;
-    make_golden(&mut slab);
-    assert_eq!(slab.counter, 0);
+    let mut emb = minion(&mut g, 0, "BG34_Giant_332");
+    emb.counter = 1;
+    make_golden(&mut emb);
+    assert_eq!(emb.counter, 0);
     // A progress counter is not a per-turn use: Felboar keeps its count.
     let mut boar = minion(&mut g, 0, "BG28_633");
     boar.counter = 2;
@@ -10342,7 +10343,7 @@ fn refresh_buffs_of_every_kind_land_on_one_minion() {
                 .filter(|x| *x != (0, 0))
                 .collect();
             gains.sort();
-            assert_eq!(gains, vec![(9 + 4 + 4 + 10, 9 + 4 + 4 + 10)], "seed {seed}");
+            assert_eq!(gains, vec![(10 + 6 + 6 + 10, 10 + 6 + 6 + 10)], "seed {seed}");
         }
     }
 }
@@ -14725,4 +14726,356 @@ fn old_gods_independent_death_counts_and_last_death_position_summon() {
     assert!(ctx2.cs[0].waiting.is_empty());
     assert_eq!(ctx2.boards[0][2].card, cid("BGFYM_011"));
     assert_eq!((ctx2.boards[0][2].atk, ctx2.boards[0][2].hp), (8, 8));
+}
+
+#[test]
+fn phase_1c1_new_and_returning_tavern_spells() {
+    use taverngym::types::Kw;
+
+    // 1. Unholy Ritual (BG37_900): Give an Undead "Deathrattle: Summon one 1/1 Skeleton."
+    let mut g = game(9701);
+    set_board(&mut g, 0, &["BG25_001"]); // Risen Rider (Undead)
+    give(&mut g, 0, "BG37_900");
+    cast_on(&mut g, 0, 0);
+    assert!(g.players[0].board[0].gained_dr.contains(&cid("BG37_900")));
+    let s0 = vec![g.players[0].board[0].clone()];
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(50, 50);
+    let mut ctx = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+    ctx.boards[0][0].remove(Kw::REBORN);
+    ctx.boards[0][0].hp = 0;
+    ctx.resolve_deaths();
+    assert_eq!(ctx.boards[0].len(), 1);
+    assert_eq!(ctx.boards[0][0].card, cid("BG_ICC_026t"));
+
+    // 2. Goldrinn's Blessing (BG37_320): Beasts have +2/+2 this game (wherever they are).
+    let mut g = game(9702);
+    set_board(&mut g, 0, &["BG26_800", "BG36_345"]); // Beast + Neutral
+    let (ba, bh) = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    let (na, nh) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    give(&mut g, 0, "BG37_320");
+    play_last(&mut g, 0);
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (ba + 2, bh + 2));
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (na, nh));
+    let fresh_beast = minion(&mut g, 0, "BG26_800");
+    assert_eq!((fresh_beast.atk, fresh_beast.hp), (ba + 2, bh + 2));
+
+    // 3. Tumultuous Growth (BG37_901): Choose a minion; casts 2 random Tavern spells cleanly.
+    let mut g = game(9703);
+    g.players[0].tier = 4;
+    set_board(&mut g, 0, &["BG26_800"]);
+    give(&mut g, 0, "BG37_901");
+    cast_on(&mut g, 0, 0);
+    assert!(g.players[0].stats.tavern_spells_cast >= 3);
+
+    // 4. Dragonstorm (BG37_311: +2/+2 EoT to Dragons) & Echoing Roar (BG28_814: +3/+3 EoT).
+    let mut g = game(9704);
+    set_board(&mut g, 0, &["BGS_041", "BG36_345"]); // Red Whelp (Dragon) + Neutral
+    let (da, dh) = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    let (na, nh) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    give(&mut g, 0, "BG37_311");
+    play_last(&mut g, 0);
+    give(&mut g, 0, "BG28_814");
+    cast_on(&mut g, 0, 1);
+    g.with_recruit(0, |c| {
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+    });
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (da + 2, dh + 2));
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (na + 3, nh + 3));
+
+    // 5. Shifting Tide (BG32_815), Sanctify (BG33_817 +4/+2), Deepwater Clan (BG35_149),
+    //    Queen's Command (BG35_922), Easterly Winds (BG34_444 +10/+10).
+    let mut g = game(9705);
+    set_board(&mut g, 0, &["BG23_004", "BG36_345"]); // Naga + Neutral
+    let (naga_a, naga_h) = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    let (neu_a, neu_h) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    give(&mut g, 0, "BG32_815");
+    cast_on(&mut g, 0, 0); // Naga: +4/+4
+    give(&mut g, 0, "BG32_815");
+    cast_on(&mut g, 0, 1); // Non-Naga: +2/+2
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (naga_a + 4, naga_h + 4));
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (neu_a + 2, neu_h + 2));
+
+    g.players[0].board[0].give(Kw::DIVINE_SHIELD);
+    give(&mut g, 0, "BG33_817");
+    play_last(&mut g, 0);
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (naga_a + 8, naga_h + 6));
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (neu_a + 2, neu_h + 2));
+
+    give(&mut g, 0, "BG35_922");
+    play_last(&mut g, 0); // +2/+2 all + another +2/+2 Naga
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (naga_a + 12, naga_h + 10));
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (neu_a + 4, neu_h + 4));
+
+    // Easterly Winds: +10/+10 to a random Tavern minion on Refresh.
+    let mut g = game(9706);
+    give(&mut g, 0, "BG34_444");
+    play_last(&mut g, 0);
+    g.with_recruit(0, |c| c.refresh_shop(0));
+    let boosted = g.players[0].shop.iter().filter_map(|s| s.item.as_minion()).any(|m| {
+        let d = db().get(m.card);
+        m.atk == d.atk + 10 && m.hp == d.hp + 10
+    });
+    assert!(boosted, "Easterly Winds 37.2.2 should give +10/+10");
+}
+
+#[test]
+fn phase_1c1_aberration_scripts_and_growing_ooze() {
+    use taverngym::state::DeityState;
+    use taverngym::types::Kw;
+
+    // 1. Growing Ooze (BG36_305) cannot be tripled, scales on discard (+2/+1, +4/+2) via
+    //    Shambling Shadowfiend (BG37_052), and grants 1 Gold per card discarded.
+    let mut g = game(9710);
+    g.players[0].deity = Some(DeityState {
+        card: cid("BGFYM_000"),
+        atk: 1,
+        hp: 1,
+        golden: false,
+        reborn: false,
+    });
+    set_board(&mut g, 0, &["BG37_052", "BG36_345"]); // Shadowfiend + Neutral
+    let base_neu = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG36_305");
+    give(&mut g, 0, "BG36_305");
+    give(&mut g, 0, "BG36_305");
+    g.with_recruit(0, |c| c.check_triples(0));
+    assert_eq!(g.players[0].hand.len(), 3, "Growing Ooze must not triple");
+
+    g.players[0].gold = 0;
+    // Activate Shadowfiend on middle card (index 1) -> discards indices 0, 1, 2 (3 Oozes!).
+    g.apply(0, Action::Activate(0)).unwrap();
+    g.apply(0, Action::Choose(1)).unwrap();
+    assert!(g.players[0].hand.is_empty());
+    assert_eq!(g.players[0].gold, 3);
+    assert_eq!(g.players[0].stats.ooze_bonus, 3);
+    // 3 Growing Oozes discarded sequentially: (+2/+1) + (+4/+2) + (+6/+3) = +12/+6!
+    assert_eq!(
+        (g.players[0].board[1].atk, g.players[0].board[1].hp),
+        (base_neu.0 + 12, base_neu.1 + 6)
+    );
+    let d = g.players[0].deity.as_ref().unwrap();
+    assert_eq!((d.atk, d.hp), (1 + 12, 1 + 6));
+
+    // 2. Underrot Infestor (BG37_051) summons two 1/1 Tentacles (no Taunt) + Infestor's Attack,
+    //    triggering Erupting Eyestalk (BG37_050) and Tainted Tormentor (BG37_049, +3 * (1 + 3) = +12 Atk).
+    set_board(&mut g, 0, &["BG37_051", "BG37_050", "BG37_049"]);
+    g.players[0].board[0].set_stats(7, 4);
+    let s0 = g.players[0].board.clone();
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(1, 50);
+    let mut ctx = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+    ctx.boards[0][0].hp = 0;
+    ctx.resolve_deaths();
+    // 2 Tentacles summoned at indices 0, 1: 1/1 + 12 (Tormentor) + 7 (Infestor Atk) = 20/1, no Taunt!
+    assert_eq!(ctx.boards[0][0].card, cid("BGFYM_002t"));
+    assert!(!ctx.boards[0][0].has(Kw::TAUNT));
+    assert_eq!((ctx.boards[0][0].atk, ctx.boards[0][0].hp), (20, 1));
+    assert_eq!((ctx.boards[0][1].atk, ctx.boards[0][1].hp), (20, 1));
+    // Erupting Eyestalk (now index 2) gained 2x (+2/+1) = +4/+2 from base 1/6 -> 5/8.
+    assert_eq!((ctx.boards[0][2].atk, ctx.boards[0][2].hp), (5, 8));
+
+    // 3. Faceless Necromancer (BG37_512) discards a card to give left-most Aberration temp Reborn.
+    let mut g = game(9711);
+    set_board(&mut g, 0, &["BG36_098", "BG37_512"]);
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG28_897");
+    assert!(!g.players[0].board[0].has(Kw::REBORN));
+    g.apply(0, Action::Activate(1)).unwrap();
+    g.apply(0, Action::Choose(0)).unwrap();
+    assert!(g.players[0].board[0].has(Kw::REBORN));
+    assert!(g.players[0].board[0].temp_kw.has(Kw::REBORN));
+
+    // 4. Updated 37.2.2 Aberration numbers: The Shadow of Doubt (+5/+5) & Harbinger Aph'lass (+1/+1).
+    let mut g = game(9712);
+    g.players[0].deity = Some(DeityState {
+        card: cid("BGFYM_000"),
+        atk: 1,
+        hp: 1,
+        golden: false,
+        reborn: false,
+    });
+    set_board(&mut g, 0, &["BG36_109", "BGFYM_005"]);
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG28_897"); // triggers Shadow of Doubt: +5/+5 -> 6/6
+    let d = g.players[0].deity.as_ref().unwrap();
+    assert_eq!((d.atk, d.hp), (6, 6));
+    let hid = g.players[0].hand[0].hid;
+    g.with_recruit(0, |c| {
+        taverngym::recruit::discard_card(c, 0, hid);
+    }); // triggers Aph'lass: +1/+1 -> 7/7
+    let d = g.players[0].deity.as_ref().unwrap();
+    assert_eq!((d.atk, d.hp), (7, 7));
+}
+
+#[test]
+fn phase_1c1_elemental_scripts_and_stone_age_slab() {
+    // 1. Temple Keeper (BG37_312) grants 2 temp Bonus Keywords -> triggers Driftaway Djinni
+    //    (BG37_887: +3/+4 per keyword) and Desert Duelist (BG37_888: all +6/+6 per keyword).
+    let mut g = game(9720);
+    set_board(&mut g, 0, &["BG37_312", "BG37_887", "BG37_888"]);
+    let (da, dh) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    let (du_a, du_h) = (g.players[0].board[2].atk, g.players[0].board[2].hp);
+    g.apply(0, Action::Activate(0)).unwrap();
+    // Target Driftaway Djinni (index 1 on board -> option index matching its eid)
+    let djinni_eid = g.players[0].board[1].eid;
+    let opt = match g.players[0].pending.last() {
+        Some(Pending::Target { options, .. }) => options.iter().position(|&e| e == djinni_eid).unwrap(),
+        other => panic!("expected target pending, got {other:?}"),
+    };
+    g.apply(0, Action::Choose(opt)).unwrap();
+    assert_eq!(g.players[0].board[1].kw.bonus_only().0.count_ones(), 2);
+    // Djinni: +6/+8 (own) + 12/12 (Duelist) = +18/+20; Duelist: +12/+12
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (da + 18, dh + 20));
+    assert_eq!((g.players[0].board[2].atk, g.players[0].board[2].hp), (du_a + 12, du_h + 12));
+
+    // 2. Wave Watcher (BG37_883): +4/+3 to Elementals * (1 + distinct Bonus Keywords in warband).
+    let mut g = game(9721);
+    set_board(&mut g, 0, &["BG37_883", "BGS_119"]); // Wave Watcher + Crackling Cyclone (DS + WF = 2 distinct)
+    let (wa, wh) = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    g.with_recruit(0, |c| {
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+    });
+    // 1 base + 2 distinct Bonus Keywords = 3 reps -> +12/+9
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (wa + 12, wh + 9));
+
+    // 3. Land Upheaver (BG37_014): Deathrattle +3/+2 improved by elementals_played.
+    let mut g = game(9722);
+    g.players[0].stats.elementals_played = 2;
+    set_board(&mut g, 0, &["BG37_014", "BGS_119"]);
+    let (ca, ch) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    g.with_recruit(0, |c| {
+        let e = c.boards[0][0].eid;
+        c.destroy(e);
+        c.resolve_deaths();
+    });
+    // (1 + 2) * (+3/+2) = +9/+6
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (ca + 9, ch + 6));
+
+    // 4. Thunder Knight (BG37_013) sell -> Command the Elements (BG37_894);
+    //    Tsunami Surfer (BG37_015) EoT -> Elemental Invocation.
+    let mut g = game(9723);
+    set_board(&mut g, 0, &["BG37_013", "BG37_015"]);
+    g.players[0].hand.clear();
+    g.apply(0, Action::Sell(0)).unwrap();
+    assert_eq!(g.players[0].hand[0].item.card(), cid("BG37_894"));
+    g.with_recruit(0, |c| {
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+    });
+    assert!(db().get(g.players[0].hand[1].item.card()).is_elemental_invocation());
+
+    // 5. Stone Age Slab (BG34_950) 37.2.2 rework: Activate (0) gives next bought minion +30/+30 and doubles stats.
+    let mut g = game(9724);
+    g.players[0].gold = 10;
+    set_board(&mut g, 0, &["BG34_950"]);
+    g.players[0].shop.clear();
+    let mut m = minion(&mut g, 0, "BG36_345"); // 3/3
+    m.set_stats(5, 6);
+    let sid = g.alloc_eid();
+    g.players[0]
+        .shop
+        .push(taverngym::state::ShopSlot::new(sid, taverngym::state::Item::Minion(m)));
+    g.apply(0, Action::Activate(0)).unwrap();
+    g.apply(0, Action::Buy(0)).unwrap();
+    let bought = g.players[0].hand.last().unwrap().item.as_minion().unwrap();
+    // (5 + 30) * 2 = 70, (6 + 30) * 2 = 72
+    assert_eq!((bought.atk, bought.hp), (70, 72));
+}
+
+#[test]
+fn phase_1c1_neutral_missions_and_reworks() {
+    use taverngym::types::Kw;
+
+    // 1. Patron Gatherer (BG37_400): Mission: Fill your warband -> minions +2/+1 permanently.
+    let mut g = game(9730);
+    g.cfg.triple_copies = 99;
+    set_board(
+        &mut g,
+        0,
+        &["BG37_400", "BG36_345", "BG36_345", "BG36_345", "BG36_345", "BG36_345"],
+    );
+    assert!(!g.players[0].board[0].mission_done);
+    let (pa, ph) = (g.players[0].board[0].atk, g.players[0].board[0].hp);
+    give(&mut g, 0, "BG36_345");
+    play_last(&mut g, 0);
+    assert_eq!(g.players[0].board.len(), 7);
+    assert!(g.players[0].board[0].mission_done);
+    assert_eq!((g.players[0].board[0].atk, g.players[0].board[0].hp), (pa + 2, ph + 1));
+
+    // 2. Obsessive Artisan (BG37_001): Mission: Buy 5 cards -> Discover a Tier 4 minion.
+    let mut g = game(9731);
+    set_board(&mut g, 0, &["BG37_001"]);
+    g.with_recruit(0, |c| {
+        for i in 0..5 {
+            c.emit(taverngym::event::Event::Bought {
+                side: 0,
+                card: cid("BG28_897"),
+                eid: 1000 + i,
+                sid: 2000 + i,
+                price: 1,
+            });
+        }
+    });
+    assert!(g.players[0].board[0].mission_done);
+    match g.players[0].pending.last() {
+        Some(Pending::Discover { options, .. }) => {
+            assert!(!options.is_empty());
+            assert!(options.iter().all(|o| db().get(o.card()).tier == 4));
+        }
+        other => panic!("expected Tier 4 Discover from Obsessive Artisan, got {other:?}"),
+    }
+
+    // 3. Eclectic Musician (BG37_318): EoT buffs 1 per type +4/+3, then +8/+6.
+    let mut g = game(9732);
+    set_board(&mut g, 0, &["BG37_318", "BG26_800", "BGS_119"]); // Neutral + Beast + Elemental
+    let (ba, bh) = (g.players[0].board[1].atk, g.players[0].board[1].hp);
+    g.with_recruit(0, |c| {
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+        c.run_board_hook(0, |s| s.end_of_turn, 1, "end of turn");
+    });
+    assert_eq!((g.players[0].board[1].atk, g.players[0].board[1].hp), (ba + 12, bh + 9));
+
+    // 4. Free Travel Winner (BG30_103 37.2.2 Mission): survives combat -> stays on board & gives Triple Reward.
+    let mut g = game(9733);
+    set_board(&mut g, 0, &["BG30_103"]);
+    g.players[0].board[0].set_stats(50, 50);
+    for p in 1..8 {
+        set_board(&mut g, p, &["BG36_345"]);
+        g.players[p].board[0].set_stats(1, 1);
+    }
+    g.players[0].hand.clear();
+    end_turn_all(&mut g);
+    assert_eq!(g.turn, 2);
+    assert_eq!(g.players[0].board.len(), 1, "Mission Winner stays on board");
+    assert!(g.players[0].board[0].mission_done);
+    assert!(
+        g.players[0]
+            .hand
+            .iter()
+            .any(|h| h.item.card() == cid(taverngym::recruit::TRIPLE_REWARD))
+    );
+
+    // 5. Intrepid Botanist (BG32_237: +2), Hog Watcher (BG33_888), Mantid Queen (BG22_402).
+    let mut g = game(9734);
+    g.players[0].hand.clear();
+    give(&mut g, 0, "BG32_237");
+    play_last(&mut g, 0);
+    g.apply(0, Action::Choose(0)).unwrap(); // +2 Attack
+    assert_eq!(g.players[0].stats.spell_atk, 2);
+
+    give(&mut g, 0, "BG33_888");
+    play_last(&mut g, 0);
+    assert!(g.players[0].hand.iter().any(|h| h.item.card() == cid("BG20_GEM_DivineShield")));
+
+    let mut g = game(9735);
+    set_board(&mut g, 0, &["BG22_402", "BG26_800", "BGS_119"]); // 2 distinct types
+    let s0 = g.players[0].board.clone();
+    let mut foe = minion(&mut g, 1, "BG36_345");
+    foe.set_stats(1, 50);
+    let mut ctx = taverngym::engine::Ctx::new(&mut g, [s0, vec![foe]], [Some(0), Some(1)], true);
+    ctx.run_board_hook(0, |s| s.start_of_combat, 1, "start of combat");
+    assert_eq!((ctx.boards[0][0].atk, ctx.boards[0][0].hp), (5 + 10, 5 + 10));
+    assert!(ctx.boards[0][0].kw.bonus_only().0.count_ones() >= 3); // Venomous + 2 new
+    assert!(ctx.boards[0][0].has(Kw::VENOMOUS));
 }

@@ -339,6 +339,23 @@ pub fn on_discard(c: &mut Ctx, side: Side, card: CardId) {
         }
         // Corrupted Coin: increase max Gold by 2.
         "BG36_303" => c.add_max_gold(side, 2),
+        // Growing Ooze (BG36_305): If you discard this, give your minions and Deity +2/+1.
+        // Improve future Growing Oozes.
+        "BG36_305" => {
+            let bonus = c.player_ref(side).map_or(0, |p| p.stats.ooze_bonus);
+            let k = 1i32.saturating_add(bonus);
+            let (a, h) = (2i32.saturating_mul(k), k);
+            let deity = c.cs[side].deity_eid;
+            for t in c.friendly(side) {
+                if t != deity {
+                    c.buff(t, a, h);
+                }
+            }
+            buff_deity(c, side, a, h);
+            if let Some(p) = c.player(side) {
+                p.stats.ooze_bonus = p.stats.ooze_bonus.saturating_add(1);
+            }
+        }
         _ => {}
     }
 }
