@@ -91,13 +91,13 @@ fn push_minion(f: &mut Vec<f32>, m: Option<&Minion>) {
     f.push(mission_norm);
 }
 
-fn push_item(f: &mut Vec<f32>, it: Option<&Item>, cost: i32, locked: u8, flags: [bool; 5]) {
+fn push_item(f: &mut Vec<f32>, it: Option<&Item>, cost_norm: f32, locked: u8, flags: [bool; 5]) {
     let [temp, comb, frozen, kept, marked] = flags.map(|b| b as u8 as f32);
     let head = |minion: f32| {
         [
             1.0,
             minion,
-            cost as f32 / 5.0,
+            cost_norm,
             locked as f32,
             temp,
             comb,
@@ -273,12 +273,13 @@ pub fn observe_view(g: &Game, p: PlayerId, all: bool) -> Observation {
     };
     for i in 0..N_HAND {
         let h = pl.hand.get(i);
-        // Playing a hand card costs nothing, and the client reports 0 for a card in hand: the cost
-        // float of a hand item is 0 (which the client never fed).
+        // Playing a hand card costs nothing, so the unused hand cost slot carries `held_gold / 60.0`
+        // (Eternus 45-Gold / Thorim 60-Gold lock progress; 0.0 for normal hand cards). Zero ABI change.
+        let held_norm = h.map_or(0.0, |h| (h.held_gold as f32 / 60.0).clamp(0.0, 1.5));
         push_item(
             &mut f,
             h.map(|h| &h.item),
-            0,
+            held_norm,
             h.map(|h| h.locked).unwrap_or(0),
             h.map(|h| [h.temporary, h.combined, doomed(h), false, h.group != 0])
                 .unwrap_or_default(),
@@ -301,7 +302,7 @@ pub fn observe_view(g: &Game, p: PlayerId, all: bool) -> Observation {
                 tickets.contains(&(s.sid as i32)),
             ]
         });
-        push_item(&mut f, s.map(|s| &s.item), cost, 0, flags);
+        push_item(&mut f, s.map(|s| &s.item), cost as f32 / 5.0, 0, flags);
         c.push(s.map(|s| card_index(s.item.card())).unwrap_or(0));
     }
     // ---- pending options
@@ -370,7 +371,13 @@ pub fn observe_view(g: &Game, p: PlayerId, all: bool) -> Observation {
             v.extend(std::iter::repeat_n(0.0, ITEM_F - 1));
             f.extend(v);
         } else {
-            push_item(&mut f, item, o.map(|x| x.2).unwrap_or(0), 0, [false; 5]);
+            push_item(
+                &mut f,
+                item,
+                o.map(|x| x.2).unwrap_or(0) as f32 / 5.0,
+                0,
+                [false; 5],
+            );
         }
         c.push(o.map(|x| x.1).unwrap_or(0));
     }
