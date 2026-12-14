@@ -73,6 +73,7 @@ pub use trinkets_p6::{
     resolve_eclipse, sync_held_trinket_auras,
 };
 pub use trinkets_p8::writhing_tentacles;
+pub use tw_3722_major::on_shield_prevented as tw_hardlight_on_shield;
 pub use tw_3722_minor::on_discard_minion as tw_tumor_on_discard;
 pub use yogg::wheel_of_yogg;
 pub mod helpful;
@@ -92,6 +93,7 @@ mod tw_elementals;
 mod tw_murlocs_mechs;
 mod tw_quilboar_neutral;
 mod tw_spells;
+mod tw_3722_major;
 mod tw_3722_minor;
 mod tw_undead;
 mod undead;
@@ -208,6 +210,7 @@ pub fn all_scripts() -> Vec<(&'static str, Script)> {
     v.extend(tw_quilboar_neutral::scripts());
     v.extend(tw_spells::scripts());
     v.extend(tw_3722_minor::scripts());
+    v.extend(tw_3722_major::scripts());
     v
 }
 

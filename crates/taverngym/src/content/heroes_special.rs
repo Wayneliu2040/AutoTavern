@@ -65,8 +65,20 @@ pub fn discover_with_gift(c: &mut Ctx, side: Side, source: CardId, min: u8, max:
 /// Discover a minion of `race` (or any pool minion if `race.is_none()`, tier <= owner's tier)
 /// with a fitting Dark Gift (Timewarped Telescope `BG37_Giant_882`).
 pub fn discover_with_gift_race(c: &mut Ctx, side: Side, source: CardId, race: Races) {
+    discover_with_gift_race_min(c, side, source, race, 1);
+}
+
+/// Discover a minion of `race` (or any pool minion if `race.is_none()`, tier in `min_tier..=max`)
+/// with a fitting Dark Gift (Timewarped Telescope / Timewarped Wallow `BG37_Giant_892`).
+pub fn discover_with_gift_race_min(
+    c: &mut Ctx,
+    side: Side,
+    source: CardId,
+    race: Races,
+    min_tier: u8,
+) {
     let d = db();
-    let tier = c.tier(side);
+    let tier = c.tier(side).max(min_tier);
     let turn = c.g.turn;
     let w = window_gifts(c);
     let gifts = if w.is_empty() {
@@ -81,7 +93,8 @@ pub fn discover_with_gift_race(c: &mut Ctx, side: Side, source: CardId, race: Ra
         .copied()
         .filter(|x| {
             let def = d.get(*x);
-            def.tier <= tier
+            def.tier >= min_tier
+                && def.tier <= tier
                 && (race.is_none() || def.races.intersects(race))
                 && c.g.pool.get(*x) > 0
                 && (turn < 4 || crate::recruit::gift_discoverable(def, turn))

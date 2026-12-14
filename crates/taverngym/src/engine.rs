@@ -1165,6 +1165,14 @@ impl<'g> Ctx<'g> {
                     hp.max(0).saturating_mul(g),
                 );
             }
+            // Timewarped Sergeant (BG37_Giant_820): improves permanently after this gains Attack.
+            if atk > 0
+                && let Some((s, i)) = self.locate(eid)
+                && db().normal_of(self.boards[s][i].card) == crate::cardid!("BG37_Giant_820")
+            {
+                let g = if self.boards[s][i].golden { 2 } else { 1 };
+                self.counter_perm(s, eid, g);
+            }
         }
         self.after_stats(eid);
         // Buddies reacting to stat gains (Titanic Guardian, Sinestra).
@@ -1919,6 +1927,7 @@ impl<'g> Ctx<'g> {
                 m.remove(Kw::DIVINE_SHIELD);
                 self.emit(Event::ShieldLost { side, eid: target });
             }
+            crate::content::tw_hardlight_on_shield(self, side, amount);
             return 0;
         }
         // 37.2 Resilient: takes half damage (rounded up) when attacked; never stacks on Golden.

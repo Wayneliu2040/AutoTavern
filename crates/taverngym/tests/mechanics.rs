@@ -15990,3 +15990,250 @@ fn phase_1d1_minor_timewarp_minions_and_eternus_compat() {
     assert!(g.players[0].board[1].has(Kw::DIVINE_SHIELD));
     assert!(g.players[0].board[1].has(Kw::TAUNT));
 }
+
+#[test]
+fn phase_1d2_major_timewarp_scripts_and_pricing() {
+    // 1. Timewarped Hardlight (BG37_176) + Timewarped Mecherel (BG37_181) + Bubblebot (BG37_Giant_172):
+    //    - Bubblebot Start of Combat gives DS to adjacent minion without DS, and +2 shield hits to adjacent shielded minion.
+    //    - Divine Shield preventing damage buffs Hardlight's Attack by that damage.
+    //    - Another friendly losing Divine Shield restores Mecherel's Divine Shield.
+    let mut g = game(9891);
+    set_board(&mut g, 0, &["BG37_176", "BG37_Giant_172", "BG37_181"]);
+    g.players[0].board[2].give(Kw::DIVINE_SHIELD); // Mecherel has DS
+    let mut c = combat_ctx(&mut g);
+    c.run_board_hook(0, |s| s.start_of_combat, 1, "soc");
+    assert!(c.boards[0][0].has(Kw::DIVINE_SHIELD), "Bubblebot gave Hardlight Divine Shield");
+    assert_eq!(c.boards[0][2].shield_hits, 3, "Bubblebot gave Mecherel +2 shield hits (1 -> 3)");
+    drop(c);
+
+    // Combat check: friendly shielded minion takes 10 damage -> Hardlight gains +10 Attack;
+    // Mecherel without DS regains DS when another friendly loses DS.
+    let mut g = game(9892);
+    set_board(&mut g, 0, &["BG37_176", "BG37_181", "BG_BOT_911"]);
+    g.players[0].board[1].remove(Kw::DIVINE_SHIELD); // Mecherel starts without DS
+    g.players[0].board[2].give(Kw::DIVINE_SHIELD); // Annoy-o-Module has DS
+    let before_atk = g.players[0].board[0].atk;
+    let mut c = combat_ctx(&mut g);
+    let target = c.boards[0][2].eid;
+    c.damage(0, target, 10);
+    assert_eq!(
+        c.boards[0][0].atk,
+        before_atk + 10,
+        "Hardlight gained prevented damage as Attack"
+    );
+    assert!(
+        c.boards[0][1].has(Kw::DIVINE_SHIELD),
+        "Mecherel regained Divine Shield"
+    );
+    drop(c);
+
+    // 2. Timewarped Future Fighter (BG37_Giant_402) + Future Fighter (BG37_009) stacking Battlecry discount,
+    //    plus Timewarped Concierge (BG37_Giant_231) stat-spell discount.
+    let mut g = game(9893);
+    set_board(&mut g, 0, &["BG37_Giant_402", "BG37_Giant_231"]);
+    g.players[0].stats.battlecry_discount_charges = 1;
+    put_shop(&mut g, 0, "BG36_110"); // Battlecry minion (base 3g)
+    let bc_slot = g.players[0].shop.len() - 1;
+    let bc_price = g.slot_price(0, bc_slot).unwrap().0;
+    let sp_price = g.spell_price(0, cid("BG28_897")); // Tavern Dish Banana (1g stat spell -> 0g)
+    assert_eq!(bc_price, 1, "3g - 1 (TW Future Fighter) - 1 (BG37_009 charge) = 1g");
+    assert_eq!(sp_price, 0, "Banana 1g - 1 (TW Concierge) = 0g");
+
+    // 3. Timewarped Looter (BG37_Giant_233): refreshing Tavern replaces Tier <= 2 minions with Bounties
+    //    without leaking pool copies.
+    let mut g = game(9894);
+    set_board(&mut g, 0, &["BG37_Giant_233"]);
+    g.players[0].tier = 2;
+    g.with_recruit(0, |c| c.refresh_shop(0));
+    assert!(
+        g.players[0]
+            .shop
+            .iter()
+            .all(|s| s.item.as_minion().map_or(true, |m| m.tier > 2)),
+        "all Tier <= 2 minions replaced with Bounties"
+    );
+    let (held, initial) = taverngym::invariants::pool_balance(&g);
+    assert_eq!(held, initial, "pool conservation holds after Looter swaps");
+
+    // 4. Timewarped Nightmare (BG37_Giant_822): passes its Deathrattle to another friendly Undead,
+    //    which then summons Timewarped Nightmare on death.
+    let mut g = game(9895);
+    set_board(&mut g, 0, &["BG37_Giant_822", "BG25_001"]); // Nightmare + Risen Rider (Undead)
+    let mut c = combat_ctx(&mut g);
+    let nm_eid = c.boards[0][0].eid;
+    c.destroy(nm_eid);
+    c.resolve_deaths();
+    assert_eq!(c.boards[0].len(), 1);
+    let rider_eid = c.boards[0][0].eid;
+    c.boards[0][0].remove(Kw::REBORN);
+    c.destroy(rider_eid);
+    c.resolve_deaths();
+    assert!(
+        c.boards[0].iter().any(|m| m.card == cid("BG37_Giant_822")),
+        "inherited Deathrattle summoned Timewarped Nightmare"
+    );
+    drop(c);
+
+    // 5. Timewarped Amalgadon (BG37_Giant_900): summons two 1/1 Plants (UNG_999t2t1) on death.
+    let mut g = game(9896);
+    set_board(&mut g, 0, &["BG37_Giant_900"]);
+    let mut c = combat_ctx(&mut g);
+    let e = c.boards[0][0].eid;
+    c.destroy(e);
+    c.resolve_deaths();
+    assert_eq!(c.boards[0].len(), 2);
+    assert!(c.boards[0].iter().all(|m| m.card == cid("UNG_999t2t1")));
+    drop(c);
+
+    // 6. Timewarped Sergeant (BG37_Giant_820) & Timewarped Phalanx (BG37_Giant_894):
+    //    improved counter survives into combat Deathrattle via DeadRecord!
+    let mut g = game(9897);
+    set_board(&mut g, 0, &["BG37_Giant_820", "BG36_345"]);
+    g.players[0].board[0].counter = 5; // +5 Health on Deathrattle
+    let before_hp = g.players[0].board[1].hp;
+    let mut c = combat_ctx(&mut g);
+    let sgt = c.boards[0][0].eid;
+    c.destroy(sgt);
+    c.resolve_deaths();
+    assert_eq!(
+        c.boards[0][0].hp,
+        before_hp + 18,
+        "Sergeant Deathrattle reads improved counter from DeadRecord: 3 * (1 + 5) = 18"
+    );
+    drop(c);
+
+    let mut g = game(9898);
+    set_board(&mut g, 0, &["BG37_Giant_894", "BG25_001"]);
+    g.players[0].board[0].counter = 4; // +10/+10 on Deathrattle (2 * (1 + 4))
+    let before = stats(&g, 0)[1];
+    let mut c = combat_ctx(&mut g);
+    let phx = c.boards[0][0].eid;
+    c.destroy(phx);
+    c.resolve_deaths();
+    assert_eq!(
+        (c.boards[0][0].atk, c.boards[0][0].hp),
+        (before.0 + 10, before.1 + 10),
+        "Phalanx Deathrattle reads improved counter from DeadRecord: 2 * (1 + 4) = 10"
+    );
+    drop(c);
+}
+
+#[test]
+fn phase_1d2_eternus_turn1_major_timewarp_compat() {
+    use taverngym::debug::{DebugCmd, run_debug};
+    // Run across 5 different seeds to exercise multiple new 37.2.2 Major Timewarp minions on Turn 1.
+    for seed in 9899..9904 {
+        let mut g = Game::new(seed, RulesConfig::default());
+        run_debug(
+            &mut g,
+            DebugCmd::OfferHero {
+                p: 0,
+                hero: "BG37_HERO_301".into(),
+            },
+        )
+        .unwrap();
+        for p in 0..8 {
+            g.apply(p, Action::Choose(0)).unwrap();
+        }
+        assert_eq!(g.turn, 1);
+        let buy_idx = match g.players[0].pending.last() {
+            Some(Pending::Timewarp {
+                options,
+                chronum,
+                major,
+            }) => {
+                assert!(*major, "Eternus Turn 1 must open Major Timewarp");
+                assert!(!options.is_empty());
+                options.iter().position(|o| o.1 <= *chronum).unwrap()
+            }
+            other => panic!("expected Major Timewarp on Turn 1, got {other:?}"),
+        };
+        g.apply(0, Action::Choose(buy_idx)).unwrap();
+        while let Some(Pending::Timewarp { options, .. }) = g.players[0].pending.last() {
+            let leave = options.len();
+            g.apply(0, Action::Choose(leave)).unwrap();
+        }
+        assert!(
+            g.players[0].hand.iter().all(|h| h.held && h.held_gold == 45),
+            "purchased Major Timewarp card locked for 45 Gold"
+        );
+        let (held, initial) = taverngym::invariants::pool_balance(&g);
+        assert_eq!(held, initial, "pool conservation holds on seed {seed}");
+    }
+}
+
+#[test]
+fn phase_1d2_full_37_2_2_pool_zero_vanilla_audit() {
+    let d = db();
+    let mut minion_total = 0usize;
+    let mut minion_impl = 0usize;
+    let mut spell_total = 0usize;
+    let mut spell_impl = 0usize;
+    let mut tw_bg37_total = 0usize;
+    let mut tw_bg37_impl = 0usize;
+    let mut tw_all_total = 0usize;
+    let mut tw_all_impl = 0usize;
+    let mut tw_legacy_total = 0usize;
+    let mut tw_legacy_impl = 0usize;
+    let mut missing_minions = Vec::new();
+    let mut missing_spells = Vec::new();
+    let mut missing_tw_bg37 = Vec::new();
+
+    for c in d.iter() {
+        if c.pools.minion && !c.is_golden() {
+            minion_total += 1;
+            if taverngym::script::implemented(c.cid) {
+                minion_impl += 1;
+            } else {
+                missing_minions.push(c.id.clone());
+            }
+        }
+        if c.pools.spell {
+            spell_total += 1;
+            if taverngym::script::implemented(c.cid) {
+                spell_impl += 1;
+            } else {
+                missing_spells.push(c.id.clone());
+            }
+        }
+        if c.pools.timewarp {
+            tw_all_total += 1;
+            let imp = taverngym::script::implemented(c.cid);
+            if imp {
+                tw_all_impl += 1;
+            }
+            if c.id.starts_with("BG37_") {
+                tw_bg37_total += 1;
+                if imp {
+                    tw_bg37_impl += 1;
+                } else {
+                    missing_tw_bg37.push(c.id.clone());
+                }
+            } else {
+                tw_legacy_total += 1;
+                if imp {
+                    tw_legacy_impl += 1;
+                }
+            }
+        }
+    }
+
+    println!(
+        "[37.2.2 AUDIT] Tavern Minions: {minion_impl}/{minion_total} | Tavern Spells: {spell_impl}/{spell_total} | BG37 Timewarp: {tw_bg37_impl}/{tw_bg37_total} | Legacy Timewarp: {tw_legacy_impl}/{tw_legacy_total} | All Timewarp: {tw_all_impl}/{tw_all_total}"
+    );
+    assert_eq!(minion_total, 253, "expected 253 active Tavern minions");
+    assert_eq!(
+        minion_impl, minion_total,
+        "missing active Tavern minions: {missing_minions:?}"
+    );
+    assert_eq!(spell_total, 78, "expected 78 active Tavern spells");
+    assert_eq!(
+        spell_impl, spell_total,
+        "missing active Tavern spells: {missing_spells:?}"
+    );
+    assert_eq!(tw_bg37_total, 153, "expected 153 new 37.2.2 BG37_* Timewarp entries");
+    assert_eq!(
+        tw_bg37_impl, tw_bg37_total,
+        "missing new 37.2.2 BG37_* Timewarp entries: {missing_tw_bg37:?}"
+    );
+}

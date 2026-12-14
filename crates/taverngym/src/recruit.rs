@@ -230,10 +230,26 @@ impl Ctx<'_> {
         let add_min = want_min
             .saturating_sub(have_min)
             .min(cap.saturating_sub(have));
+        let looter_tier: u8 = self.boards[side]
+            .iter()
+            .filter(|m| m.is_card_id(crate::cardid!("BG37_Giant_233")))
+            .map(|m| if m.golden { 3 } else { 2 })
+            .max()
+            .unwrap_or(0);
         for _ in 0..add_min {
             let Some(m) = self.draw_pool_minion(side, min_tier, tier, Races::NONE) else {
                 break;
             };
+            if looter_tier > 0 && m.tier <= looter_tier {
+                self.g.pool.return_minion(&m);
+                if let Some(&bounty) = self.g.rng.pick(&crate::content::BOUNTIES) {
+                    let sid = self.g.alloc_eid();
+                    let mut slot = ShopSlot::new(sid, Item::spell(crate::cards::cid(bounty)));
+                    slot.filled = true;
+                    self.g.players[p].shop.push(slot);
+                }
+                continue;
+            }
             let mut slot = ShopSlot::new(m.eid, Item::Minion(m));
             slot.filled = true;
             self.g.players[p].shop.push(slot);
@@ -1539,10 +1555,20 @@ impl Game {
                     price = 2;
                 }
                 price = (price + s.cost_mod).max(0);
-                // Future Fighter: reduce the cost of the next Battlecry minion(s) you buy by (1).
-                if pl.stats.battlecry_discount_charges > 0 && db().get(card).mech.has(Mech::BATTLECRY)
-                {
-                    price = (price - 1).max(0);
+                // Timewarped Future Fighter (BG37_Giant_402): Battlecry minions in the Tavern
+                // cost (1) ((2)) less.
+                if db().get(card).mech.has(Mech::BATTLECRY) {
+                    let ff_disc: i32 = pl
+                        .board
+                        .iter()
+                        .filter(|x| x.is_card_id(crate::cardid!("BG37_Giant_402")))
+                        .map(|x| if x.golden { 2 } else { 1 })
+                        .sum();
+                    price = (price - ff_disc).max(0);
+                    // Future Fighter (BG37_009): reduce the cost of the next Battlecry minion(s) by (1).
+                    if pl.stats.battlecry_discount_charges > 0 {
+                        price = (price - 1).max(0);
+                    }
                 }
                 // Pilgrimp Sticker: one Demon each turn costs Health.
                 let pilgrimp = crate::cardid!("BG32_MagicItem_821");
@@ -1700,7 +1726,17 @@ impl Game {
                 .iter()
                 .find(|x| x.0 == reserve)
                 .map_or(0, |x| x.1);
-        (db().get(card).cost - pl.stats.spell_discount_next - mirage).max(0)
+        // Timewarped Concierge (BG37_Giant_231): Tavern spells that give stats cost (1) ((2)) less.
+        let concierge: i32 = if crate::content::is_stat_tavern_spell(card) {
+            pl.board
+                .iter()
+                .filter(|x| x.is_card_id(crate::cardid!("BG37_Giant_231")))
+                .map(|x| if x.golden { 2 } else { 1 })
+                .sum()
+        } else {
+            0
+        };
+        (db().get(card).cost - pl.stats.spell_discount_next - mirage - concierge).max(0)
     }
     pub fn hero_power_price(&self, p: PlayerId, slot: usize) -> Option<i32> {
         let h = self.players[p].powers.get(slot)?;
