@@ -170,6 +170,56 @@ impl PyGame {
     fn set_record_log(&mut self, on: bool) {
         self.g.cfg.record_log = on;
     }
+    /// Run `trials` independent Monte Carlo combats between `seat` and `opponent` on cloned
+    /// snapshots, returning `(win_rate, tie_rate, loss_rate, avg_dmg_dealt, avg_dmg_taken)`.
+    #[pyo3(signature = (seat, opponent, trials=100, seed=0))]
+    fn simulate_combat(
+        &self,
+        py: Python<'_>,
+        seat: usize,
+        opponent: usize,
+        trials: usize,
+        seed: u64,
+    ) -> PyResult<(f32, f32, f32, f32, f32)> {
+        check_seat(&self.g, seat)?;
+        check_seat(&self.g, opponent)?;
+        if seat == opponent {
+            return Err(PyValueError::new_err("seat and opponent must differ"));
+        }
+        if trials == 0 {
+            return Err(PyValueError::new_err("trials must be >= 1"));
+        }
+        let base = self.g.clone();
+        let res = py.detach(move || {
+            let (mut wins, mut ties, mut losses) = (0u64, 0u64, 0u64);
+            let (mut dmg_dealt, mut dmg_taken) = (0i64, 0i64);
+            for i in 0..trials {
+                let mut g = base.clone();
+                g.rng = taverngym::rng::Rng::new(seed.wrapping_add(i as u64).wrapping_add(1));
+                let out = g.simulate_combat(seat, Some(opponent), None);
+                match out.winner {
+                    0 => {
+                        wins += 1;
+                        dmg_dealt += i64::from(out.damage);
+                    }
+                    1 => {
+                        losses += 1;
+                        dmg_taken += i64::from(out.damage);
+                    }
+                    _ => ties += 1,
+                }
+            }
+            let n = trials as f32;
+            (
+                wins as f32 / n,
+                ties as f32 / n,
+                losses as f32 / n,
+                dmg_dealt as f32 / n,
+                dmg_taken as f32 / n,
+            )
+        });
+        Ok(res)
+    }
 }
 
 /// One learning seat against scripted bots.
@@ -526,6 +576,28 @@ fn default_config_json() -> String {
     serde_json::to_string_pretty(&RulesConfig::default()).unwrap()
 }
 
+/// Parse a serialized `Game` JSON snapshot, validate it, and return native
+/// `(obs_floats_bytes, obs_cards_bytes, legal_mask_bytes)` for `seat`.
+#[pyfunction]
+#[pyo3(signature = (state_json, seat=0))]
+fn evaluate_state_json<'py>(
+    py: Python<'py>,
+    state_json: &str,
+    seat: usize,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let g: Game = py
+        .detach(|| serde_json::from_str(state_json))
+        .map_err(|e: serde_json::Error| PyValueError::new_err(e.to_string()))?;
+    g.check_loaded().map_err(PyValueError::new_err)?;
+    check_seat(&g, seat)?;
+    let (obs, mask) = py.detach(|| (taverngym::obs::observe(&g, seat), g.legal_mask(seat)));
+    Ok((
+        f32_bytes(py, &obs.floats),
+        i32_bytes(py, &obs.cards),
+        mask_bytes(py, &mask),
+    ))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("N_ACTIONS", N_ACTIONS)?;
@@ -543,6 +615,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(card_info, m)?)?;
     m.add_function(wrap_pyfunction!(run_bot_games, m)?)?;
     m.add_function(wrap_pyfunction!(default_config_json, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_state_json, m)?)?;
     m.add_function(wrap_pyfunction!(layout, m)?)?;
     m.add_function(wrap_pyfunction!(card_static, m)?)?;
     m.add_function(wrap_pyfunction!(catalog_json, m)?)?;
