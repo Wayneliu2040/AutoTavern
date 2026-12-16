@@ -8,6 +8,8 @@ into a compact `float32[N_CARDS, D]` matrix with ZERO hardcoded numeric CardIds.
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -188,7 +190,142 @@ def save_card_role_matrix(out_path: Path, roles_json: Path = DEFAULT_CARD_ROLES_
     return out_path, tuple(tables.matrix.shape)
 
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>|\[x\]")
+_STAT_BUFF_RE = re.compile(r"[+-]\d+/[+-]\d+")
+_WORD_RE = re.compile(r"[a-z][a-z0-9_']{1,}")
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "your", "you",
+    "have", "has", "are", "was", "were", "its", "their", "them", "they", "then",
+    "than", "when", "where", "which", "while", "each", "more", "most", "also",
+    "can", "will", "not", "all", "one", "two", "three", "four", "five", "any",
+    "per", "only", "until", "after", "before", "during",
+})
+
+
+def _tokenize_card_rule_text(card: Dict[str, Any]) -> List[str]:
+    """Extract normalized mechanic & rule-text unigrams/bigrams from a catalog card entry."""
+    raw_text = str(card.get("text", "") or "")
+    cleaned = _HTML_TAG_RE.sub(" ", raw_text)
+    cleaned = _STAT_BUFF_RE.sub(" stat_buff ", cleaned).lower()
+    words = [w for w in _WORD_RE.findall(cleaned) if w not in _STOPWORDS]
+
+    tokens: List[str] = []
+    # Structural tags give zero-text or rare cards sensible semantic grouping
+    ctype = str(card.get("type", "") or "").lower()
+    if ctype:
+        tokens.append(f"type_{ctype}")
+    for r in card.get("races") or []:
+        rl = str(r).lower()
+        if rl and rl != "invalid":
+            tokens.append(f"race_{rl}")
+    for m in card.get("mechanics") or []:
+        ml = str(m).lower()
+        if ml:
+            tokens.append(f"mech_{ml}")
+
+    tokens.extend(words)
+    # Add adjacent bigrams to capture key BG mechanics ("end turn", "divine shield", "blood gem", "tavern spell")
+    for i in range(len(words) - 1):
+        tokens.append(f"{words[i]}_{words[i + 1]}")
+    return tokens
+
+
+def build_rule_text_embeddings(text_dim: int = 32, min_df: int = 3) -> np.ndarray:
+    """Build deterministic L2-normalized TF-IDF + SVD rule-text embeddings `float32[N_CARDS, text_dim]`.
+
+    Uses pure NumPy eigendecomposition on the compact vocabulary Gram matrix (zero external
+    model downloads, 100% deterministic sign convention, row 0 = empty slot zeros).
+    """
+    catalog = _load_engine_catalog()
+    n_cards = int(taverngym.N_CARDS)
+    docs: Dict[int, List[str]] = {}
+    df: Counter[str] = Counter()
+
+    for idx, card in enumerate(catalog):
+        obs_cid = idx + 1
+        if obs_cid >= n_cards:
+            break
+        toks = _tokenize_card_rule_text(card)
+        if not toks:
+            continue
+        docs[obs_cid] = toks
+        for t in set(toks):
+            df[t] += 1
+
+    # Deterministic sorted vocabulary filtered by document frequency
+    vocab = sorted(t for t, c in df.items() if c >= min_df)
+    if not vocab:
+        return np.zeros((n_cards, text_dim), dtype=np.float32)
+
+    tok_to_col = {t: i for i, t in enumerate(vocab)}
+    n_docs = max(1, len(docs))
+    idf = np.array([np.log((1.0 + n_docs) / (1.0 + df[t])) + 1.0 for t in vocab], dtype=np.float32)
+
+    # Build TF-IDF matrix [n_cards, V] (float32)
+    X = np.zeros((n_cards, len(vocab)), dtype=np.float32)
+    for obs_cid, toks in docs.items():
+        counts = Counter(toks)
+        for t, cnt in counts.items():
+            col = tok_to_col.get(t)
+            if col is not None:
+                X[obs_cid, col] = (1.0 + np.log(float(cnt))) * idf[col]
+
+    # Row-normalize TF-IDF before SVD so verbose cards don't dominate
+    row_norms = np.linalg.norm(X, axis=1, keepdims=True)
+    nz = row_norms[:, 0] > 1e-8
+    X[nz] /= row_norms[nz]
+
+    # Exact truncated SVD via symmetric Gram matrix G = X^T X ([V, V], typically ~1200x1200)
+    k = min(int(text_dim), X.shape[1])
+    gram = (X.T @ X).astype(np.float64)
+    eigvals, eigvecs = np.linalg.eigh(gram)
+    order = np.argsort(eigvals)[::-1][:k]
+    V_k = eigvecs[:, order]
+
+    # Deterministic sign convention: largest-magnitude entry in each eigenvector is positive
+    for j in range(k):
+        max_i = int(np.argmax(np.abs(V_k[:, j])))
+        if V_k[max_i, j] < 0.0:
+            V_k[:, j] = -V_k[:, j]
+
+    emb = (X.astype(np.float64) @ V_k).astype(np.float32)
+    if k < text_dim:
+        pad = np.zeros((n_cards, text_dim - k), dtype=np.float32)
+        emb = np.concatenate([emb, pad], axis=1)
+
+    # L2-normalize non-zero rows to match [0, 1] scale of role prior features; row 0 stays exact 0
+    emb[0] = 0.0
+    e_norms = np.linalg.norm(emb, axis=1, keepdims=True)
+    e_nz = e_norms[:, 0] > 1e-8
+    emb[e_nz] /= e_norms[e_nz]
+    return emb
+
+
+def build_combined_card_embeddings(
+    roles_json: Path = DEFAULT_CARD_ROLES_JSON,
+    text_dim: int = 32,
+) -> np.ndarray:
+    """Concatenate `[32-dim role priors | text_dim rule-text SVD]` for Stage 3 warm-start."""
+    role_mat = build_card_role_tables(roles_json).matrix
+    text_mat = build_rule_text_embeddings(text_dim=text_dim)
+    return np.concatenate([role_mat, text_mat], axis=1).astype(np.float32)
+
+
+def save_combined_card_embeddings(
+    out_path: Path,
+    roles_json: Path = DEFAULT_CARD_ROLES_JSON,
+    text_dim: int = 32,
+) -> Tuple[Path, Tuple[int, int]]:
+    mat = build_combined_card_embeddings(roles_json=roles_json, text_dim=text_dim)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(out_path, mat)
+    return out_path, tuple(mat.shape)
+
+
 if __name__ == "__main__":
     default_out = Path(__file__).resolve().parent / "card_roles_37_2_2.npy"
     p, shape = save_card_role_matrix(default_out)
     print(f"[OK] Saved 37.2.2 card role matrix -> {p} shape={shape}")
+    comb_out = Path(__file__).resolve().parent / "card_roles_text_37_2_2.npy"
+    p2, shape2 = save_combined_card_embeddings(comb_out, text_dim=32)
+    print(f"[OK] Saved 37.2.2 combined role+text matrix -> {p2} shape={shape2}")

@@ -19,7 +19,13 @@ import taverngym
 
 from plugin.base import RewardPlugin
 from .action_control import ActionCatalog, get_action_catalog
-from .role_encoder import DEFAULT_CARD_ROLES_JSON, CardRoleTables, build_card_role_tables
+from .role_encoder import (
+    DEFAULT_CARD_ROLES_JSON,
+    MULTIPLIER_ORDER,
+    ROLE_KEYWORD_ORDER,
+    CardRoleTables,
+    build_card_role_tables,
+)
 from .shaping import (
     IDX_BOARD_LEN,
     IDX_HEALTH,
@@ -44,8 +50,33 @@ C_HAND_START = 26
 C_HAND_END = 36
 
 
+# Real 37.2.2 human median total warband stats (atk+hp) by turn for late-game scaling pressure.
+# Index = turn (0..15+); calibrated from 7 live Patch 37.2.2 Power.log games (858 real boards).
+_HUMAN_TARGET_STATS = np.array(
+    [
+        5.0,      # T0
+        5.0,      # T1
+        6.0,      # T2
+        20.0,     # T3
+        33.0,     # T4
+        47.0,     # T5
+        80.0,     # T6
+        112.0,    # T7
+        176.0,    # T8
+        240.0,    # T9
+        804.0,    # T10
+        1150.0,   # T11
+        1658.0,   # T12
+        6840.0,   # T13
+        8298.0,   # T14
+        26350.0,  # T15+
+    ],
+    dtype=np.float32,
+)
+
+
 class TurnPBRSRewardPlugin(RewardPlugin):
-    """Turn-end PBRS combining geometric stat growth + 21-comp synergy potential."""
+    """Turn-end PBRS combining 3-phase economy->scaling curve, 21-comp synergy, and human-calibrated pressure."""
 
     name = "turn_pbrs_scaling"
 
@@ -57,9 +88,11 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         gamma: float = 0.998,
         cancel_penalty: float = 0.001,
         early_weight: float = 0.35,
+        econ_weight: float = 0.0,
         tier_weight: float = 0.45,
         log_stats_weight: float = 0.45,
         comp_synergy_weight: float = 0.55,
+        pressure_weight: float = 0.0,
         hp_safe_low: float = 12.0,
         hp_safe_high: float = 22.0,
         low_hp_tier_scale: float = 0.25,
@@ -72,9 +105,11 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         self.gamma = float(gamma)
         self.cancel_penalty = float(cancel_penalty)
         self.early_weight = float(early_weight)
+        self.econ_weight = float(econ_weight)
         self.tier_weight = float(tier_weight)
         self.log_stats_weight = float(log_stats_weight)
         self.comp_synergy_weight = float(comp_synergy_weight)
+        self.pressure_weight = float(pressure_weight)
         self.hp_safe_low = float(hp_safe_low)
         self.hp_safe_high = float(max(hp_safe_high, hp_safe_low + 1.0))
         self.low_hp_tier_scale = float(np.clip(low_hp_tier_scale, 0.0, 1.0))
@@ -88,6 +123,12 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         r_path = Path(roles_json) if roles_json else DEFAULT_CARD_ROLES_JSON
         self.tables: CardRoleTables = build_card_role_tables(r_path)
         self._n_cards = int(taverngym.N_CARDS)
+        econ_col = len(MULTIPLIER_ORDER) + ROLE_KEYWORD_ORDER.index("economy_engine")
+        self._is_economy: np.ndarray = (
+            self.tables.matrix[:, econ_col] > 0.5
+            if self.tables.matrix.shape[1] > econ_col
+            else np.zeros(self._n_cards, dtype=np.bool_)
+        )
 
         # Lazily initialized per-slot state (adapts automatically to any n_slots)
         self._prev_phi: Optional[np.ndarray] = None
@@ -157,13 +198,28 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         # 3) Geometric stat scaling: log1p(stats) rewards exponential growth (20 -> 100 -> 500 -> 2000)
         log_stats_pot = np.log1p(total_stats) / 6.5
 
-        # 4) 21-Comp Core Synergy Potential (filtered by the current lobby's 5 active tribes!)
+        # 3b) Optional Reality-Calibrated Late-Game Pressure (Stage 3):
+        #     Compares Turn 6+ board stats against real human median curve so the agent feels
+        #     explicit pressure to break out of Tier 2/3 midgame plateaus into Tier 4-6 scaling.
+        if self.pressure_weight != 0.0:
+            t_idx = np.clip(turns, 0, len(_HUMAN_TARGET_STATS) - 1)
+            target_s = _HUMAN_TARGET_STATS[t_idx]
+            pace_ratio = np.clip(np.log1p(total_stats) / np.maximum(1.0, np.log1p(target_s)), 0.0, 1.4)
+            # Ramp pressure smoothly from T6 (0.25x) to T9+ (1.0x)
+            late_ramp = np.clip((turns.astype(np.float32) - 5.0) / 4.0, 0.0, 1.0)
+            pressure_pot = late_ramp * pace_ratio
+        else:
+            pressure_pot = np.zeros(m, dtype=np.float32)
+
+        # 4) 21-Comp Core Synergy + Early-Mid Economy Engine Potential (Phase-Scheduled!)
+        econ_pot = np.zeros(m, dtype=np.float32)
         if obs_cards is not None and obs_cards.shape[1] >= C_HAND_END:
             cards_sub = obs_cards[indices]
             comp_mem = self.tables.comp_membership       # [N_CARDS, N_COMPS]
             comp_req = self.tables.comp_required_races   # [N_COMPS, 11]
             comp_w = self.tables.comp_weights            # [N_COMPS]
             is_mult = self.tables.is_multiplier          # [N_CARDS]
+            is_econ = self._is_economy                   # [N_CARDS]
             n_cards = self._n_cards
             lobby_races = (
                 feats[:, IDX_LOBBY_RACES : IDX_LOBBY_RACES + N_RACES] > 0.5
@@ -179,6 +235,15 @@ class TurnPBRSRewardPlugin(RewardPlugin):
                 h_uniq = np.unique(h_ids[(h_ids > 0) & (h_ids < n_cards)])
                 if len(b_uniq) == 0 and len(h_uniq) == 0:
                     continue
+
+                # Phase 1 (T2..T7): reward holding economy engines on board (decays smoothly to 0 by T9)
+                if self.econ_weight != 0.0 and len(b_uniq) > 0:
+                    t_j = int(turns[j])
+                    if 2 <= t_j <= 8:
+                        phase_w = 1.0 if t_j <= 6 else (0.6 if t_j == 7 else 0.25)
+                        econ_cnt = float(np.sum(is_econ[b_uniq]))
+                        econ_pot[j] = phase_w * min(1.0, econ_cnt / 2.0)
+
                 counts = np.zeros(len(comp_w), dtype=np.float32)
                 if len(b_uniq) > 0:
                     counts += comp_mem[b_uniq].sum(axis=0)
@@ -203,9 +268,11 @@ class TurnPBRSRewardPlugin(RewardPlugin):
 
         phi = (
             self.early_weight * early_pot
+            + self.econ_weight * econ_pot
             + self.tier_weight * tier_pot
             + self.log_stats_weight * log_stats_pot
             + self.comp_synergy_weight * comp_scores
+            + self.pressure_weight * pressure_pot
         ).astype(np.float32)
         return phi, comp_scores
 
