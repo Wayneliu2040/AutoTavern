@@ -60,9 +60,11 @@ def _instantiate(spec: PluginSpec) -> Any:
     return cls(**spec.config)
 
 
-def load_reward_plugins(raw_specs: Optional[Sequence[Any]]) -> List[RewardPlugin]:
+def load_reward_plugins(raw_specs: Optional[Any]) -> List[RewardPlugin]:
     if not raw_specs:
         return []
+    if isinstance(raw_specs, str):
+        raw_specs = json.loads(raw_specs)
     plugins: List[RewardPlugin] = []
     for item in raw_specs:
         spec = PluginSpec.from_raw(item)
@@ -76,9 +78,11 @@ def load_reward_plugins(raw_specs: Optional[Sequence[Any]]) -> List[RewardPlugin
     return plugins
 
 
-def load_eval_plugins(raw_specs: Optional[Sequence[Any]]) -> List[EvalPlugin]:
+def load_eval_plugins(raw_specs: Optional[Any]) -> List[EvalPlugin]:
     if not raw_specs:
         return []
+    if isinstance(raw_specs, str):
+        raw_specs = json.loads(raw_specs)
     plugins: List[EvalPlugin] = []
     for item in raw_specs:
         spec = PluginSpec.from_raw(item)

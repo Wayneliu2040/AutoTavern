@@ -55,7 +55,7 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         coef: float = 0.08,
         decay_steps: int = 15_000_000,
         gamma: float = 0.998,
-        cancel_penalty: float = 0.005,
+        cancel_penalty: float = 0.001,
         early_weight: float = 0.35,
         tier_weight: float = 0.45,
         log_stats_weight: float = 0.45,
@@ -226,35 +226,29 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         assert self._prev_phi is not None and self._has_prev is not None
 
         w = self.current_coef(global_step)
-        if w == 0.0:
-            self.last_delta_sum = 0.0
-            if np.any(dones):
-                self._has_prev[dones] = False
-                self._prev_phi[dones] = 0.0
-            return rewards
-
         out = rewards
         delta = np.zeros(n_slots, dtype=np.float32)
 
-        # 1) Emit PBRS delta ONLY on EndTurn (strictly once per recruit turn -> zero intra-turn hacking!)
-        end_mask = ready & (actions == self._end_turn_id)
-        end_idx = np.flatnonzero(end_mask)
-        if len(end_idx) > 0:
-            phi_new, comp_sc = self.compute_potential(obs_features, obs_cards, end_idx)
-            for j, slot in enumerate(end_idx):
-                if self._has_prev[slot]:
-                    diff = self.gamma * float(phi_new[j]) - float(self._prev_phi[slot])
-                    delta[slot] = w * float(np.clip(diff, -1.5, 1.5))
-                self._prev_phi[slot] = phi_new[j]
-                self._has_prev[slot] = True
-            self._ema_phi = 0.95 * self._ema_phi + 0.05 * float(np.mean(phi_new))
-            self._ema_comp_score = 0.95 * self._ema_comp_score + 0.05 * float(np.mean(comp_sc))
+        # 1) Emit PBRS delta ONLY on EndTurn while w > 0 (strictly once per recruit turn)
+        if w != 0.0:
+            end_mask = ready & (actions == self._end_turn_id)
+            end_idx = np.flatnonzero(end_mask)
+            if len(end_idx) > 0:
+                phi_new, comp_sc = self.compute_potential(obs_features, obs_cards, end_idx)
+                for j, slot in enumerate(end_idx):
+                    if self._has_prev[slot]:
+                        diff = self.gamma * float(phi_new[j]) - float(self._prev_phi[slot])
+                        delta[slot] = w * float(np.clip(diff, -1.5, 1.5))
+                    self._prev_phi[slot] = phi_new[j]
+                    self._has_prev[slot] = True
+                self._ema_phi = 0.95 * self._ema_phi + 0.05 * float(np.mean(phi_new))
+                self._ema_comp_score = 0.95 * self._ema_comp_score + 0.05 * float(np.mean(comp_sc))
 
-        # 2) Belt-and-suspenders guard against Cancel spam
+        # 2) Constant belt-and-suspenders guard against Cancel spam (persists even after PBRS w decays to 0)
         if self.cancel_penalty > 0.0:
             cancel_mask = ready & self._is_cancel[actions]
             if np.any(cancel_mask):
-                delta[cancel_mask] -= w * self.cancel_penalty
+                delta[cancel_mask] -= self.cancel_penalty
 
         # 3) Reset slot potential on episode end
         if np.any(dones):

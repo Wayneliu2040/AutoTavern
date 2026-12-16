@@ -28,6 +28,22 @@ def _build_comp_benchmark_boards(roles_json: Path) -> Dict[int, List[Dict[str, A
     cards = catalog["cards"] if isinstance(catalog, dict) else catalog
     id_to_idx = {c["id"]: i for i, c in enumerate(cards)}
 
+    # Load native Rust keyword bitmasks from taverngym.card_static() (columns 37..49 = 12 kw bits)
+    static_w, static_bytes = taverngym.card_static()
+    static_arr = np.frombuffer(static_bytes, dtype=np.float32).reshape(-1, int(static_w))
+
+    def _native_kw(cid_idx: int) -> tuple[int, int]:
+        row_idx = cid_idx + 1  # row 0 is empty slot in card_static()
+        if 0 < row_idx < static_arr.shape[0] and static_arr.shape[1] >= 49:
+            row = static_arr[row_idx]
+            kw_bits = 0
+            for k in range(12):
+                if row[37 + k] > 0.5:
+                    kw_bits |= 1 << k
+            shield_hits = 1 if (kw_bits & (1 << 1)) else 0  # bit 1 = DIVINE_SHIELD
+            return kw_bits, shield_hits
+        return 0, 0
+
     # Realistic mid/late-game stat scaling targets per minion across turns
     turn_stat_scale = {
         6: (12, 14),
@@ -46,6 +62,7 @@ def _build_comp_benchmark_boards(roles_json: Path) -> Dict[int, List[Dict[str, A
             for slot_i, cid in enumerate(cids[:7]):
                 cdef = cards[cid]
                 tier = max(1, int(cdef.get("tier", 4)))
+                kw_bits, shield_hits = _native_kw(cid)
                 board.append(
                     {
                         "id": 90000 + slot_i,
@@ -55,8 +72,8 @@ def _build_comp_benchmark_boards(roles_json: Path) -> Dict[int, List[Dict[str, A
                         "max_hp": max(int(cdef.get("hp", 4)), hp_scale),
                         "tier": tier,
                         "golden": False,
-                        "kw": 0,
-                        "shield_hits": 0,
+                        "kw": kw_bits,
+                        "shield_hits": shield_hits,
                     }
                 )
             by_turn[t].append({"comp_id": comp["id"], "tier": min(6, max(3, t // 2)), "board": board})
