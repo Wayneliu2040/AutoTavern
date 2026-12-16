@@ -1,0 +1,242 @@
+"""Turn-level Potential-Based Reward Shaping (PBRS) for Patch 37.2.2.
+
+Mathematically immune to intra-turn action reward hacking (e.g. Play->Cancel,
+Buy->Sell loops) because shaping delta `w * (gamma * Phi(s_t) - Phi(s_{t-1}))`
+is emitted ONLY ONCE per turn (on `EndTurn`) based on the resulting warband state:
+  - Early tempo & HP stability (T1..T4)
+  - Midgame Tavern Tier progression (T4..T9)
+  - Geometric stat scaling `log1p(total_atk + total_hp)` (T5+)
+  - 21-Comp Core Synergy Potential (paired >= 2 distinct core pieces + multiplier bonus)
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import numpy as np
+import taverngym
+
+from plugin.base import RewardPlugin
+from .action_control import ActionCatalog, get_action_catalog
+from .role_encoder import DEFAULT_CARD_ROLES_JSON, CardRoleTables, build_card_role_tables
+from .shaping import (
+    IDX_BOARD_LEN,
+    IDX_HEALTH,
+    IDX_TIER,
+    IDX_TURN,
+    M_ATK,
+    M_HP,
+    M_PRESENT,
+    MINION_F,
+    N_BOARD,
+    OFF_BOARD,
+)
+
+# Exact obs_cards slices from AutoTavern `obs.rs` (total 124)
+C_BOARD_START = 19
+C_BOARD_END = 26
+C_HAND_START = 26
+C_HAND_END = 36
+
+
+class TurnPBRSRewardPlugin(RewardPlugin):
+    """Turn-end PBRS combining geometric stat growth + 21-comp synergy potential."""
+
+    name = "turn_pbrs_scaling"
+
+    def __init__(
+        self,
+        *,
+        coef: float = 0.08,
+        decay_steps: int = 15_000_000,
+        gamma: float = 0.998,
+        cancel_penalty: float = 0.005,
+        early_weight: float = 0.35,
+        tier_weight: float = 0.45,
+        log_stats_weight: float = 0.45,
+        comp_synergy_weight: float = 0.55,
+        roles_json: Optional[str] = None,
+        catalog: Optional[ActionCatalog] = None,
+    ) -> None:
+        self.coef = float(coef)
+        self.decay_steps = int(decay_steps)
+        self.gamma = float(gamma)
+        self.cancel_penalty = float(cancel_penalty)
+        self.early_weight = float(early_weight)
+        self.tier_weight = float(tier_weight)
+        self.log_stats_weight = float(log_stats_weight)
+        self.comp_synergy_weight = float(comp_synergy_weight)
+
+        self.catalog = catalog or get_action_catalog()
+        self._end_turn_id = int(self.catalog.end_turn_id)
+        self._is_cancel = self.catalog.category_masks.get(
+            "Cancel", np.zeros(self.catalog.n_actions, dtype=np.bool_)
+        )
+        r_path = Path(roles_json) if roles_json else DEFAULT_CARD_ROLES_JSON
+        self.tables: CardRoleTables = build_card_role_tables(r_path)
+        self._n_cards = int(taverngym.N_CARDS)
+
+        # Lazily initialized per-slot state (adapts automatically to any n_slots)
+        self._prev_phi: Optional[np.ndarray] = None
+        self._has_prev: Optional[np.ndarray] = None
+        self.last_delta_sum: float = 0.0
+        self._ema_phi: float = 0.0
+        self._ema_comp_score: float = 0.0
+
+    def is_enabled(self) -> bool:
+        return self.coef != 0.0
+
+    def current_coef(self, global_step: int) -> float:
+        if self.coef == 0.0:
+            return 0.0
+        if self.decay_steps <= 0:
+            return self.coef
+        frac = max(0.0, 1.0 - float(global_step) / float(self.decay_steps))
+        return self.coef * frac
+
+    def _ensure_buffers(self, n_slots: int) -> None:
+        if self._prev_phi is None or len(self._prev_phi) != n_slots:
+            self._prev_phi = np.zeros(n_slots, dtype=np.float32)
+            self._has_prev = np.zeros(n_slots, dtype=np.bool_)
+
+    def compute_potential(
+        self,
+        obs_features: np.ndarray,
+        obs_cards: Optional[np.ndarray],
+        indices: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Compute state potential Phi(s) and comp synergy score for selected slot indices."""
+        m = len(indices)
+        phi = np.zeros(m, dtype=np.float32)
+        comp_scores = np.zeros(m, dtype=np.float32)
+        if m == 0:
+            return phi, comp_scores
+
+        feats = obs_features[indices]
+        turns = np.rint(feats[:, IDX_TURN] * 20.0).astype(np.int32)
+        tiers = np.clip(np.rint(feats[:, IDX_TIER] * 6.0), 1.0, 6.0).astype(np.float32)
+        health = np.clip(feats[:, IDX_HEALTH], 0.0, 1.5).astype(np.float32)
+        board_len = np.clip(np.rint(feats[:, IDX_BOARD_LEN] * 7.0), 0.0, 7.0).astype(np.float32)
+
+        # Total board atk + hp (un-normalized from obs.rs /10.0)
+        board = feats[:, OFF_BOARD : OFF_BOARD + N_BOARD * MINION_F].reshape(m, N_BOARD, MINION_F)
+        present = board[:, :, M_PRESENT] > 0.5
+        atk = np.maximum(0.0, board[:, :, M_ATK] * 10.0)
+        hp = np.maximum(0.0, board[:, :, M_HP] * 10.0)
+        total_stats = np.where(present, atk + hp, 0.0).sum(axis=1)
+
+        # 1) Early tempo & HP stability (strongest T1..T5, stays as healthy floor)
+        target_fill = np.maximum(1.0, np.minimum(turns.astype(np.float32), 5.0))
+        fill_ratio = np.minimum(1.0, board_len / target_fill)
+        early_pot = 0.65 * fill_ratio + 0.35 * np.minimum(1.0, health)
+
+        # 2) Tavern tier progression (ramps up from T2 onward)
+        tier_pot = (tiers - 1.0) / 5.0
+
+        # 3) Geometric stat scaling: log1p(stats) rewards exponential growth (20 -> 100 -> 500 -> 2000)
+        log_stats_pot = np.log1p(total_stats) / 6.5
+
+        # 4) 21-Comp Core Synergy Potential (only rewards >= 2 distinct core pieces of the same comp!)
+        if obs_cards is not None and obs_cards.shape[1] >= C_HAND_END:
+            cards_sub = obs_cards[indices]
+            comp_mem = self.tables.comp_membership  # [N_CARDS, N_COMPS]
+            comp_w = self.tables.comp_weights       # [N_COMPS]
+            is_mult = self.tables.is_multiplier     # [N_CARDS]
+            n_cards = self._n_cards
+
+            for j in range(m):
+                b_ids = cards_sub[j, C_BOARD_START:C_BOARD_END]
+                h_ids = cards_sub[j, C_HAND_START:C_HAND_END]
+                # Deduplicate card IDs per zone so buying duplicates doesn't fake distinct synergy
+                b_uniq = np.unique(b_ids[(b_ids > 0) & (b_ids < n_cards)])
+                h_uniq = np.unique(h_ids[(h_ids > 0) & (h_ids < n_cards)])
+                if len(b_uniq) == 0 and len(h_uniq) == 0:
+                    continue
+                counts = np.zeros(len(comp_w), dtype=np.float32)
+                if len(b_uniq) > 0:
+                    counts += comp_mem[b_uniq].sum(axis=0)
+                if len(h_uniq) > 0:
+                    # Hand pieces count 0.4x (rewards holding combo pieces before pivoting)
+                    counts += 0.4 * comp_mem[h_uniq].sum(axis=0)
+                # Subtract 1.0 so an isolated 1-off core card yields 0 bonus!
+                paired = np.maximum(0.0, counts - 1.0)
+                best_c = float(np.max(paired * comp_w)) if len(paired) > 0 else 0.0
+                # Multiplier bonus only activates when paired with at least 2 core pieces
+                has_mult_on_board = bool(len(b_uniq) > 0 and np.any(is_mult[b_uniq]))
+                if has_mult_on_board and best_c >= 0.5:
+                    best_c += 0.35
+                comp_scores[j] = min(2.5, best_c)
+
+        phi = (
+            self.early_weight * early_pot
+            + self.tier_weight * tier_pot
+            + self.log_stats_weight * log_stats_pot
+            + self.comp_synergy_weight * comp_scores
+        ).astype(np.float32)
+        return phi, comp_scores
+
+    def transform_rewards(
+        self,
+        *,
+        obs_features: np.ndarray,
+        obs_cards: Optional[np.ndarray] = None,
+        actions: np.ndarray,
+        ready: np.ndarray,
+        rewards: np.ndarray,
+        dones: np.ndarray,
+        places: np.ndarray,
+        global_step: int,
+    ) -> np.ndarray:
+        n_slots = obs_features.shape[0]
+        self._ensure_buffers(n_slots)
+        assert self._prev_phi is not None and self._has_prev is not None
+
+        w = self.current_coef(global_step)
+        if w == 0.0:
+            self.last_delta_sum = 0.0
+            if np.any(dones):
+                self._has_prev[dones] = False
+                self._prev_phi[dones] = 0.0
+            return rewards
+
+        out = rewards
+        delta = np.zeros(n_slots, dtype=np.float32)
+
+        # 1) Emit PBRS delta ONLY on EndTurn (strictly once per recruit turn -> zero intra-turn hacking!)
+        end_mask = ready & (actions == self._end_turn_id)
+        end_idx = np.flatnonzero(end_mask)
+        if len(end_idx) > 0:
+            phi_new, comp_sc = self.compute_potential(obs_features, obs_cards, end_idx)
+            for j, slot in enumerate(end_idx):
+                if self._has_prev[slot]:
+                    diff = self.gamma * float(phi_new[j]) - float(self._prev_phi[slot])
+                    delta[slot] = w * float(np.clip(diff, -1.5, 1.5))
+                self._prev_phi[slot] = phi_new[j]
+                self._has_prev[slot] = True
+            self._ema_phi = 0.95 * self._ema_phi + 0.05 * float(np.mean(phi_new))
+            self._ema_comp_score = 0.95 * self._ema_comp_score + 0.05 * float(np.mean(comp_sc))
+
+        # 2) Belt-and-suspenders guard against Cancel spam
+        if self.cancel_penalty > 0.0:
+            cancel_mask = ready & self._is_cancel[actions]
+            if np.any(cancel_mask):
+                delta[cancel_mask] -= w * self.cancel_penalty
+
+        # 3) Reset slot potential on episode end
+        if np.any(dones):
+            self._has_prev[dones] = False
+            self._prev_phi[dones] = 0.0
+
+        self.last_delta_sum = float(delta[ready].sum()) if np.any(ready) else 0.0
+        if np.any(delta != 0.0):
+            out = rewards.copy()
+            out += delta
+        return out
+
+    def state_summary(self, global_step: int) -> Dict[str, Any]:
+        return {
+            "pbrs_coef_cur": round(self.current_coef(global_step), 6),
+            "ema_phi": round(self._ema_phi, 4),
+            "ema_comp_synergy": round(self._ema_comp_score, 4),
+        }

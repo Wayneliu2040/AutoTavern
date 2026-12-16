@@ -1,0 +1,71 @@
+{
+  "_description": "Stage 2 8M comp-guided incremental recipe: 32-dim 21-comp card role priors (zero-init expandable from Stage 1 best.pt) + turn-end PBRS (geometric growth + 21-comp synergy) + win_boost + 21-comp gauntlet evaluator",
+  "preset": "8m",
+  "mode": "selfplay",
+  "n_envs": 64,
+  "threads": 12,
+  "rollout_steps": 256,
+  "minibatch_size": 4096,
+  "ppo_epochs": 2,
+  "total_steps": 20000000,
+  "gamma": 0.998,
+  "gae_lambda": 0.95,
+  "lr": 0.00015,
+  "ent_coef": 0.008,
+  "ent_coef_end": 0.0015,
+  "placement_coef": 0.3,
+  "obs_dropout": 0.25,
+  "turn_action_caps": "6,8,10,14,18,22,26,30,35,40",
+  "max_moves_per_turn": 1,
+  "max_freezes_per_turn": 1,
+  "extra_card_emb": "AutoTavern/plugin/patch_37_2_2/card_roles_37_2_2.npy",
+  "reward_plugins": [
+    {
+      "module": "plugin.patch_37_2_2.rewards",
+      "class": "WinBoostRewardPlugin",
+      "config": {
+        "mode": "win_boost"
+      }
+    },
+    {
+      "module": "plugin.patch_37_2_2.rewards",
+      "class": "MovePenaltyRewardPlugin",
+      "config": {
+        "penalty": -0.001
+      }
+    },
+    {
+      "module": "plugin.patch_37_2_2.pbrs_scaling",
+      "class": "TurnPBRSRewardPlugin",
+      "config": {
+        "coef": 0.08,
+        "decay_steps": 15000000,
+        "gamma": 0.998,
+        "cancel_penalty": 0.005,
+        "early_weight": 0.35,
+        "tier_weight": 0.45,
+        "log_stats_weight": 0.45,
+        "comp_synergy_weight": 0.55
+      }
+    }
+  ],
+  "eval_plugins": [
+    {
+      "module": "plugin.patch_37_2_2.real_board_bank",
+      "class": "RealBoardEvalPlugin",
+      "config": {
+        "n_games": 8,
+        "max_moves_per_turn": 1,
+        "max_freezes_per_turn": 1
+      }
+    }
+  ],
+  "ckpt_subdir": "checkpoints",
+  "save_every_minutes": 2.0,
+  "keep_latest": 5,
+  "periodic_eval_games": 16,
+  "periodic_eval_every_saves": 2,
+  "snapshot_every_steps": 5000000,
+  "log_every": 1,
+  "max_hours": 0.0
+}

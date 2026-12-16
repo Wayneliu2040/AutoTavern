@@ -1,0 +1,232 @@
+{
+  "_comment": "Patch 37.2.2 (Season 15 Timewarp) full 21 HSReplay meta comps + multiplier & role priors. Matched by canonical string CardId (normal & _G golden variants auto-expanded at load time).",
+  "patch": "37.2.2.260263",
+  "source": "https://hsreplay.net/battlegrounds/comps/ (Season 15 Timewarp, Tier S/A/B)",
+  "multipliers": {
+    "battlecry_multiplier": ["BG_LOE_077"],
+    "deathrattle_multiplier": ["BG25_354", "BGS_078"],
+    "end_of_turn_multiplier": ["BG26_ICC_901", "BG31_301"],
+    "spell_multiplier": ["BG35_883"],
+    "bounty_multiplier": ["BG33_825"]
+  },
+  "role_keywords": {
+    "scaling_spell_power": ["tavern spells give an extra", "spell damage", "whenever you cast a tavern spell"],
+    "economy_engine": ["gain 1 gold", "get a coin", "free refresh", "refreshes cost (0)", "get a random bounty"],
+    "gem_scaling": ["blood gems give an extra", "plays a blood gem on", "plays 3 blood gems"],
+    "tavern_buff_scaling": ["minions in the tavern have +", "elementals in the tavern +"],
+    "deathrattle_engine": ["deathrattle: summon", "deathrattle: give your"],
+    "battlecry_engine": ["battlecry: discover", "battlecry: get", "battlecry: give"]
+  },
+  "comps": [
+    {
+      "id": "elementals_living_azerite",
+      "name": "Elementals - Living Azerite",
+      "name_zh": "元素 - 活化艾泽里特（养酒馆）",
+      "tier": "S",
+      "difficulty": "Medium",
+      "primary_races": ["ELEMENTAL"],
+      "scaling_type": "shop_buff",
+      "core_cards": ["BG35_881", "BG35_883", "BG_LOE_077", "BG28_707"]
+    },
+    {
+      "id": "murlocs_apm",
+      "name": "Murlocs - APM",
+      "name_zh": "鱼人 - 电表法术流",
+      "tier": "S",
+      "difficulty": "Hard",
+      "primary_races": ["MURLOC"],
+      "scaling_type": "apm_spells",
+      "core_cards": ["BG37_022", "BG_LOE_077", "BG22_403", "BG33_893", "BG26_354"]
+    },
+    {
+      "id": "demons_self_damage",
+      "name": "Demons - Self Damage",
+      "name_zh": "恶魔 - 自伤成长流",
+      "tier": "A",
+      "difficulty": "Hard",
+      "primary_races": ["DEMON"],
+      "scaling_type": "self_damage",
+      "core_cards": ["BG32_873", "BG26_523", "BG37_006", "BG32_892"]
+    },
+    {
+      "id": "undead_apm",
+      "name": "Undead - APM Undead",
+      "name_zh": "亡灵 - 电表法术攻流",
+      "tier": "A",
+      "difficulty": "Hard",
+      "primary_races": ["UNDEAD"],
+      "scaling_type": "apm_spells",
+      "core_cards": ["BG25_010", "BG34_692", "BG31_835", "BG33_823"]
+    },
+    {
+      "id": "elementals_deathrattle",
+      "name": "Elementals - Deathrattle",
+      "name_zh": "元素 - 亡语瑞文流",
+      "tier": "A",
+      "difficulty": "Easy",
+      "primary_races": ["ELEMENTAL"],
+      "scaling_type": "deathrattle",
+      "core_cards": ["BG25_354", "BG37_016", "BG37_014", "BGS_121", "BGS_078"]
+    },
+    {
+      "id": "quilboar_keywords",
+      "name": "Quilboar - Keywords",
+      "name_zh": "野猪人 - 关键词宝石流",
+      "tier": "A",
+      "difficulty": "Easy",
+      "primary_races": ["QUILBOAR"],
+      "scaling_type": "keywords",
+      "core_cards": ["BG33_885", "BG35_431", "BG37_312", "BG37_038", "BG35_433"]
+    },
+    {
+      "id": "aberrations_ooze",
+      "name": "Aberrations - Ooze",
+      "name_zh": "畸变怪 - 弃牌软泥怪流",
+      "tier": "A",
+      "difficulty": "Medium",
+      "primary_races": ["ABERRATION"],
+      "scaling_type": "discard_ooze",
+      "core_cards": ["BG37_052", "BG37_051", "BG25_354", "BG37_514", "BG37_521"]
+    },
+    {
+      "id": "demons_spells_shop_buff",
+      "name": "Demons - Spells/Shop Buff",
+      "name_zh": "恶魔 - 法术养酒馆吞噬流",
+      "tier": "A",
+      "difficulty": "Hard",
+      "primary_races": ["DEMON"],
+      "scaling_type": "shop_buff",
+      "core_cards": ["BG37_006", "BG35_883", "BG36_762", "BG31_871"]
+    },
+    {
+      "id": "undead_overflow",
+      "name": "Undead - Overflow",
+      "name_zh": "亡灵 - 挤爆瑞文流",
+      "tier": "A",
+      "difficulty": "Medium",
+      "primary_races": ["UNDEAD"],
+      "scaling_type": "overflow",
+      "core_cards": ["BG30_129", "BG25_354", "BG37_871", "BG34_694", "BGS_078"]
+    },
+    {
+      "id": "menagerie",
+      "name": "Menagerie",
+      "name_zh": "光牙/融合怪 - 混合法术流",
+      "tier": "A",
+      "difficulty": "Medium",
+      "primary_races": [],
+      "scaling_type": "menagerie",
+      "core_cards": ["BG_LOE_077", "BG35_883", "BG36_640"]
+    },
+    {
+      "id": "dragons_dragonstorm",
+      "name": "Dragons - Dragonstorm",
+      "name_zh": "龙 - 龙息风暴回合末流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["DRAGON"],
+      "scaling_type": "end_of_turn",
+      "core_cards": ["BG31_301", "BG37_012", "BG26_ICC_901", "BG32_821", "BG37_011"]
+    },
+    {
+      "id": "beasts_goldrinn",
+      "name": "Beasts - Goldrinn",
+      "name_zh": "野兽 - 巨狼瑞文亡语流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["BEAST"],
+      "scaling_type": "deathrattle",
+      "core_cards": ["BGS_018", "BG25_354", "BGS_078", "BG26_802", "BG35_604"]
+    },
+    {
+      "id": "elementals_keyword",
+      "name": "Elementals - Keyword",
+      "name_zh": "元素 - 额外关键词流",
+      "tier": "B",
+      "difficulty": "Easy",
+      "primary_races": ["ELEMENTAL"],
+      "scaling_type": "keywords",
+      "core_cards": ["BG37_888", "BG37_312", "BG37_886"]
+    },
+    {
+      "id": "beasts_moonbeast",
+      "name": "Beasts - Moonbeast",
+      "name_zh": "野兽 - 枭兽指向法术流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["BEAST"],
+      "scaling_type": "apm_spells",
+      "core_cards": ["BG26_802", "BG35_604", "BG37_328", "BG37_330", "BG35_883"]
+    },
+    {
+      "id": "dragons_nether_drake",
+      "name": "Dragons - Nether Drake",
+      "name_zh": "龙 - 虚空幼龙回合末流",
+      "tier": "B",
+      "difficulty": "Easy",
+      "primary_races": ["DRAGON"],
+      "scaling_type": "end_of_turn",
+      "core_cards": ["BG26_ICC_901", "BG24_003", "BG31_301"]
+    },
+    {
+      "id": "quilboar_end_of_turn",
+      "name": "Quilboar - End of Turn",
+      "name_zh": "野猪人 - 回合末群体宝石流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["QUILBOAR"],
+      "scaling_type": "end_of_turn",
+      "core_cards": ["BG35_431", "BG37_312", "BG23_017", "BG22_403", "BG26_ICC_901"]
+    },
+    {
+      "id": "murlocs_squirky_scholar",
+      "name": "Murlocs - Squirky Scholar",
+      "name_zh": "鱼人 - 血鳍智者法术手牌流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["MURLOC"],
+      "scaling_type": "hand_buff",
+      "core_cards": ["BG26_354", "BG37_023", "BG36_704", "BG26_ICC_901"]
+    },
+    {
+      "id": "pirates_apm_bounties",
+      "name": "Pirates - APM Bounties",
+      "name_zh": "海盗 - 悬赏电表流",
+      "tier": "B",
+      "difficulty": "Hard",
+      "primary_races": ["PIRATE"],
+      "scaling_type": "bounties",
+      "core_cards": ["BG33_823", "BG33_826", "BG_LOE_077", "BG33_825"]
+    },
+    {
+      "id": "dragons_apm_evoker",
+      "name": "Dragons - APM Evoker",
+      "name_zh": "龙 - 火铸唤魔师法术流",
+      "tier": "B",
+      "difficulty": "Hard",
+      "primary_races": ["DRAGON"],
+      "scaling_type": "apm_spells",
+      "core_cards": ["BG29_813", "BG32_822", "BG33_823", "BG28_595"]
+    },
+    {
+      "id": "eclectic_lightfang",
+      "name": "Eclectic Lightfang",
+      "name_zh": "混合 - 多面乐师回合末流",
+      "tier": "B",
+      "difficulty": "Easy",
+      "primary_races": [],
+      "scaling_type": "end_of_turn",
+      "core_cards": ["BG26_ICC_901", "BG31_301", "BG37_318"]
+    },
+    {
+      "id": "mechs_divine_shield",
+      "name": "Mechs - Divine Shield",
+      "name_zh": "机械 - 圣盾法术流",
+      "tier": "B",
+      "difficulty": "Medium",
+      "primary_races": ["MECHANICAL"],
+      "scaling_type": "divine_shield",
+      "core_cards": ["BG37_173", "BG37_178", "BG37_182", "BGS_071", "BG34_175"]
+    }
+  ]
+}
