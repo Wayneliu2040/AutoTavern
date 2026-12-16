@@ -12,7 +12,7 @@ from .rewards import (
     WinBoostRewardPlugin,
     remap_terminal_rewards,
 )
-from .role_encoder import CardRoleTables, build_card_role_tables, save_card_role_matrix
+from .role_encoder import CardRoleTables, build_card_role_tables, filter_comps_for_lobby, save_card_role_matrix
 from .shaping import ShapingConfig, StrategyShaper
 
 __all__ = [

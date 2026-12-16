@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import taverngym
@@ -40,15 +40,32 @@ TIER_WEIGHT: Dict[str, float] = {
     "B": 0.70,
 }
 
+# Exact race bit order matching `AutoTavern/crates/taverngym/src/types.rs::Races::NAMES`
+RACE_ORDER: Tuple[str, ...] = (
+    "BEAST",
+    "DEMON",
+    "DRAGON",
+    "ELEMENTAL",
+    "MECHANICAL",
+    "MURLOC",
+    "PIRATE",
+    "QUILBOAR",
+    "UNDEAD",
+    "ABERRATION",
+    "NAGA",
+)
+RACE_TO_IDX: Dict[str, int] = {r: i for i, r in enumerate(RACE_ORDER)}
+
 
 @dataclass
 class CardRoleTables:
     """Runtime lookup tables derived from `card_roles.json` aligned to `taverngym` CardIds."""
 
-    matrix: np.ndarray            # float32[N_CARDS, D] (row 0 = empty slot, all zeros)
-    comp_membership: np.ndarray   # float32[N_CARDS, N_COMPS] (1.0 if card is core for comp)
-    is_multiplier: np.ndarray     # bool[N_CARDS]
-    comp_weights: np.ndarray      # float32[N_COMPS]
+    matrix: np.ndarray                 # float32[N_CARDS, D] (row 0 = empty slot, all zeros)
+    comp_membership: np.ndarray        # float32[N_CARDS, N_COMPS] (1.0 if card is core for comp)
+    comp_required_races: np.ndarray    # bool[N_COMPS, 11] (required races in lobby for comp)
+    is_multiplier: np.ndarray          # bool[N_CARDS]
+    comp_weights: np.ndarray           # float32[N_COMPS]
     comp_ids: List[str]
     feature_names: List[str]
 
@@ -115,13 +132,18 @@ def build_card_role_tables(roles_json: Path = DEFAULT_CARD_ROLES_JSON) -> CardRo
             if any(p in txt for p in phrases):
                 mat[obs_cid, col] = 1.0
 
-    # 3) 21-Comp membership columns (weighted by comp tier S/A/B)
+    # 3) 21-Comp membership columns (weighted by comp tier S/A/B) + required lobby race masks
     comp_weights = np.zeros(n_comps, dtype=np.float32)
+    comp_req_races = np.zeros((n_comps, len(RACE_ORDER)), dtype=np.bool_)
     comp_ids: List[str] = []
     for c_idx, comp in enumerate(comps):
         comp_ids.append(str(comp["id"]))
         tw = TIER_WEIGHT.get(str(comp.get("tier", "B")).upper(), 0.70)
         comp_weights[c_idx] = tw
+        for rname in comp.get("primary_races", []):
+            r_idx = RACE_TO_IDX.get(str(rname).upper())
+            if r_idx is not None:
+                comp_req_races[c_idx, r_idx] = True
         col = n_mult + n_kw + c_idx
         for cid_str in comp.get("core_cards", []):
             for obs_cid in str_to_indices.get(cid_str, []):
@@ -136,11 +158,27 @@ def build_card_role_tables(roles_json: Path = DEFAULT_CARD_ROLES_JSON) -> CardRo
     return CardRoleTables(
         matrix=mat,
         comp_membership=comp_mem,
+        comp_required_races=comp_req_races,
         is_multiplier=is_mult,
         comp_weights=comp_weights,
         comp_ids=comp_ids,
         feature_names=feature_names,
     )
+
+
+def filter_comps_for_lobby(
+    lobby_races: Iterable[str],
+    roles_json: Path = DEFAULT_CARD_ROLES_JSON,
+) -> List[Dict[str, Any]]:
+    """Return all 37.2.2 comps whose required `primary_races` are available in the given lobby."""
+    active = {str(r).upper() for r in lobby_races if r}
+    spec = json.loads(roles_json.read_text(encoding="utf-8"))
+    matched: List[Dict[str, Any]] = []
+    for comp in spec.get("comps", []):
+        req = {str(r).upper() for r in comp.get("primary_races", [])}
+        if req.issubset(active):
+            matched.append(comp)
+    return matched
 
 
 def save_card_role_matrix(out_path: Path, roles_json: Path = DEFAULT_CARD_ROLES_JSON) -> Tuple[Path, Tuple[int, int]]:

@@ -54,7 +54,7 @@
       "name_zh": "亡灵 - 电表法术攻流",
       "tier": "A",
       "difficulty": "Hard",
-      "primary_races": ["UNDEAD"],
+      "primary_races": ["UNDEAD", "PIRATE"],
       "scaling_type": "apm_spells",
       "core_cards": ["BG25_010", "BG34_692", "BG31_835", "BG33_823"]
     },
@@ -204,7 +204,7 @@
       "name_zh": "龙 - 火铸唤魔师法术流",
       "tier": "B",
       "difficulty": "Hard",
-      "primary_races": ["DRAGON"],
+      "primary_races": ["DRAGON", "PIRATE"],
       "scaling_type": "apm_spells",
       "core_cards": ["BG29_813", "BG32_822", "BG33_823", "BG28_595"]
     },

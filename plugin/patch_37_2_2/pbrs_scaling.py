@@ -23,6 +23,7 @@ from .role_encoder import DEFAULT_CARD_ROLES_JSON, CardRoleTables, build_card_ro
 from .shaping import (
     IDX_BOARD_LEN,
     IDX_HEALTH,
+    IDX_LOBBY_RACES,
     IDX_TIER,
     IDX_TURN,
     M_ATK,
@@ -30,8 +31,11 @@ from .shaping import (
     M_PRESENT,
     MINION_F,
     N_BOARD,
+    N_RACES,
     OFF_BOARD,
 )
+
+IDX_ARMOR = 6  # pl.armor / 20.0 in AutoTavern obs.rs
 
 # Exact obs_cards slices from AutoTavern `obs.rs` (total 124)
 C_BOARD_START = 19
@@ -56,6 +60,10 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         tier_weight: float = 0.45,
         log_stats_weight: float = 0.45,
         comp_synergy_weight: float = 0.55,
+        hp_safe_low: float = 12.0,
+        hp_safe_high: float = 22.0,
+        low_hp_tier_scale: float = 0.25,
+        filter_by_lobby_races: bool = True,
         roles_json: Optional[str] = None,
         catalog: Optional[ActionCatalog] = None,
     ) -> None:
@@ -67,6 +75,10 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         self.tier_weight = float(tier_weight)
         self.log_stats_weight = float(log_stats_weight)
         self.comp_synergy_weight = float(comp_synergy_weight)
+        self.hp_safe_low = float(hp_safe_low)
+        self.hp_safe_high = float(max(hp_safe_high, hp_safe_low + 1.0))
+        self.low_hp_tier_scale = float(np.clip(low_hp_tier_scale, 0.0, 1.0))
+        self.filter_by_lobby_races = bool(filter_by_lobby_races)
 
         self.catalog = catalog or get_action_catalog()
         self._end_turn_id = int(self.catalog.end_turn_id)
@@ -116,7 +128,9 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         feats = obs_features[indices]
         turns = np.rint(feats[:, IDX_TURN] * 20.0).astype(np.int32)
         tiers = np.clip(np.rint(feats[:, IDX_TIER] * 6.0), 1.0, 6.0).astype(np.float32)
-        health = np.clip(feats[:, IDX_HEALTH], 0.0, 1.5).astype(np.float32)
+        health_norm = np.clip(feats[:, IDX_HEALTH], 0.0, 1.5).astype(np.float32)
+        armor_norm = np.clip(feats[:, IDX_ARMOR], 0.0, 2.0).astype(np.float32)
+        eff_hp = health_norm * 40.0 + armor_norm * 20.0
         board_len = np.clip(np.rint(feats[:, IDX_BOARD_LEN] * 7.0), 0.0, 7.0).astype(np.float32)
 
         # Total board atk + hp (un-normalized from obs.rs /10.0)
@@ -129,21 +143,33 @@ class TurnPBRSRewardPlugin(RewardPlugin):
         # 1) Early tempo & HP stability (strongest T1..T5, stays as healthy floor)
         target_fill = np.maximum(1.0, np.minimum(turns.astype(np.float32), 5.0))
         fill_ratio = np.minimum(1.0, board_len / target_fill)
-        early_pot = 0.65 * fill_ratio + 0.35 * np.minimum(1.0, health)
+        early_pot = 0.65 * fill_ratio + 0.35 * np.minimum(1.0, eff_hp / 40.0)
 
-        # 2) Tavern tier progression (ramps up from T2 onward)
-        tier_pot = (tiers - 1.0) / 5.0
+        # 2) Tavern tier progression with HP Safety Gate for greedy Tier 5/6 leveling:
+        #    T1..T4 base progression is un-gated; T5..T6 bonus is damped when eff_hp is low
+        #    so low-HP agents stabilize on T4 instead of greed-leveling and dying.
+        base_tier_pot = np.minimum(tiers - 1.0, 3.0) / 5.0
+        high_tier_extra = np.maximum(0.0, tiers - 4.0) / 5.0
+        hp_frac = np.clip((eff_hp - self.hp_safe_low) / (self.hp_safe_high - self.hp_safe_low), 0.0, 1.0)
+        hp_gate = self.low_hp_tier_scale + (1.0 - self.low_hp_tier_scale) * hp_frac
+        tier_pot = base_tier_pot + high_tier_extra * hp_gate
 
         # 3) Geometric stat scaling: log1p(stats) rewards exponential growth (20 -> 100 -> 500 -> 2000)
         log_stats_pot = np.log1p(total_stats) / 6.5
 
-        # 4) 21-Comp Core Synergy Potential (only rewards >= 2 distinct core pieces of the same comp!)
+        # 4) 21-Comp Core Synergy Potential (filtered by the current lobby's 5 active tribes!)
         if obs_cards is not None and obs_cards.shape[1] >= C_HAND_END:
             cards_sub = obs_cards[indices]
-            comp_mem = self.tables.comp_membership  # [N_CARDS, N_COMPS]
-            comp_w = self.tables.comp_weights       # [N_COMPS]
-            is_mult = self.tables.is_multiplier     # [N_CARDS]
+            comp_mem = self.tables.comp_membership       # [N_CARDS, N_COMPS]
+            comp_req = self.tables.comp_required_races   # [N_COMPS, 11]
+            comp_w = self.tables.comp_weights            # [N_COMPS]
+            is_mult = self.tables.is_multiplier          # [N_CARDS]
             n_cards = self._n_cards
+            lobby_races = (
+                feats[:, IDX_LOBBY_RACES : IDX_LOBBY_RACES + N_RACES] > 0.5
+                if feats.shape[1] >= IDX_LOBBY_RACES + N_RACES
+                else np.zeros((m, N_RACES), dtype=np.bool_)
+            )
 
             for j in range(m):
                 b_ids = cards_sub[j, C_BOARD_START:C_BOARD_END]
@@ -159,9 +185,16 @@ class TurnPBRSRewardPlugin(RewardPlugin):
                 if len(h_uniq) > 0:
                     # Hand pieces count 0.4x (rewards holding combo pieces before pivoting)
                     counts += 0.4 * comp_mem[h_uniq].sum(axis=0)
+                # Filter comps to those achievable in the current 5-tribe lobby
+                if self.filter_by_lobby_races and np.any(lobby_races[j]):
+                    # Comp c is valid iff every required race bit of c is present in lobby_races[j]
+                    missing_req = comp_req & (~lobby_races[j][None, :])
+                    valid_mask = (~np.any(missing_req, axis=1)).astype(np.float32)
+                else:
+                    valid_mask = np.ones(len(comp_w), dtype=np.float32)
                 # Subtract 1.0 so an isolated 1-off core card yields 0 bonus!
                 paired = np.maximum(0.0, counts - 1.0)
-                best_c = float(np.max(paired * comp_w)) if len(paired) > 0 else 0.0
+                best_c = float(np.max(paired * comp_w * valid_mask)) if len(paired) > 0 else 0.0
                 # Multiplier bonus only activates when paired with at least 2 core pieces
                 has_mult_on_board = bool(len(b_uniq) > 0 and np.any(is_mult[b_uniq]))
                 if has_mult_on_board and best_c >= 0.5:

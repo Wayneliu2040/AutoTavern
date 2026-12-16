@@ -45,7 +45,11 @@
         "early_weight": 0.35,
         "tier_weight": 0.45,
         "log_stats_weight": 0.45,
-        "comp_synergy_weight": 0.55
+        "comp_synergy_weight": 0.55,
+        "hp_safe_low": 12.0,
+        "hp_safe_high": 22.0,
+        "low_hp_tier_scale": 0.25,
+        "filter_by_lobby_races": true
       }
     }
   ],
